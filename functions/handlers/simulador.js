@@ -113,8 +113,11 @@ async function datosReales(args = {}, deps = {}) {
 const ID_VALIDO = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** Lista sin el plan (liviana): id, nombre, tipo, base, fechas y nota. */
-async function listarEscenarios({ incluirArchivados = false } = {}) {
-    const snap = await db().collection(COL_ESCENARIOS).get();
+async function listarEscenarios({ incluirArchivados = false } = {}, { soloLacteoca = false } = {}) {
+    const coleccion = db().collection(COL_ESCENARIOS);
+    const snap = await (soloLacteoca
+        ? coleccion.where("empresaId", "==", EMPRESA).select("tipo", "active")
+        : coleccion).get();
     const lista = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((e) => incluirArchivados || e.active !== false)
