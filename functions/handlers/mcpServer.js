@@ -656,7 +656,7 @@ function crearServidor(contexto = {}) {
             caja: z.boolean().optional().describe("false = no consultar el saldo de bancos en Zoho"),
         },
     }, h("simulador_datos_reales", async (args) => {
-        const { datos, documentos } = await simulador.datosReales(politica ? { ...args, caja: false } : args);
+        const { datos, documentos } = await simulador.datosReales(args, { soloTotales: !!politica });
         return { salida: politica ? politica.resumenSimulador(datos) : datos, documentos };
     }));
 

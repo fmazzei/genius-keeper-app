@@ -1,0 +1,13 @@
+**
+!functions/
+!functions/package.json
+!functions/package-lock.json
+!functions/chatgptIndex.js
+!functions/handlers/
+!functions/handlers/mcpChatgpt.js
+!functions/handlers/mcpChatgptPolicy.js
+!functions/handlers/mcpServer.js
+!functions/handlers/simulador.js
+!functions/handlers/zohoApi.js
+!functions/handlers/generado/
+!functions/handlers/generado/simuladorDatos.cjs

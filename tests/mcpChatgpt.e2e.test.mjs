@@ -79,6 +79,12 @@ test('ChatGPT MCP por HTTP con Firestore de pruebas', async (t) => {
     await Promise.all([
         db.doc('facturas_vendedor/oauth-01').set({ fecha, monto: 50, unidades: 10, estado: 'pagada', fechaPago: fecha, clienteName: marcador, password: marcador }),
         db.doc('facturas_vendedor/oauth-02').set({ fecha, monto: 35, balance: 35, estado: 'pendiente', unidades: db.doc('zoho_secure/creds') }),
+        db.doc('facturas_vendedor/oauth-reposicion').set({ fecha, monto: 999, esReposicion: true }),
+        db.doc('settings/appConfig').set({ zohoAutoUltima: 'fecha-invalida-que-el-piloto-no-necesita' }),
+        db.doc('kroma_production_logs/oauth-historico').set({
+            empresaId: 'lacteoca', estado: 'completada', fechaCierre: fecha,
+            rendimientoLitrosPorKg: 4, rendimientoKg: 6, litrosNetos: 24, productoNombre: marcador,
+        }),
         db.doc('kroma_milk_reception/oauth-lacteoca').set({ empresaId: 'lacteoca', fecha, litros: 100, costoUsdLitro: 0.5, proveedorNombre: marcador }),
         db.doc('kroma_milk_reception/oauth-otra').set({ empresaId: 'otra', fecha, litros: 3000 }),
         db.doc('zoho_secure/creds').set({ clientSecret: marcador }),
@@ -259,6 +265,7 @@ test('ChatGPT MCP por HTTP con Firestore de pruebas', async (t) => {
         const meses = JSON.parse((await call('simulador_datos_reales', { desde: '2026-01', hasta: '2026-01' })).salida);
         assert.equal(meses.months[0].sales.revenue, 85);
         assert.equal(meses.months[0].milk.liters, 100);
+        assert.deepEqual(meses.months[0].production, { kg: 6, liters: 24, lots: 1 });
         assert.equal(meses.cash, undefined);
         assert.equal(meses.receivables, undefined);
         assert.equal((await call('simulador_datos_reales', { caja: true })).payload.result.isError, true);

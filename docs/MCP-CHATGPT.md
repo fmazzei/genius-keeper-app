@@ -69,7 +69,7 @@ Las proyecciones iniciales para aprobación del propietario son:
 
 El servicio transmite IDs de documento/escenario para distinguir registros. Los campos proyectados solo devuelven marcas de tiempo, números y booleanos. Las dos consultas Kroma se limitan siempre a `empresaId = lacteoca`, también al resolver un documento o cursor. Los filtros y el orden usan nombres de campo exactos. `collectionGroup`, rutas anidadas, referencias, bitácoras, copias y consultas a colecciones ajenas a la lista se bloquean. El SDK Admin evita las reglas Firestore, por lo que estos controles se ejecutan en el servidor y se complementan con IAM de solo lectura. IAM no restringe la cuenta de ejecución a las tres colecciones. Conserva privilegio de lectura más amplio en Firestore, sin acceso de escritura o administración de Authentication. Para aislar incluso las lecturas internas sería necesario un almacén de datos publicado aparte con su propia cuenta.
 
-La variante ChatGPT del Simulador reutiliza el cálculo y su ventana de hasta 36 meses. Su salida es un resumen para conversación. Omite saldos de bancos, detalle de facturas abiertas, proveedores, clientes y nombres de productos. No ejecuta el acceso a Zoho. El cálculo heredado lee fuentes de forma independiente. Una fuente con error aparece con `ok:false`; los totales pueden estar incompletos. La herramienta web y el contrato completo del Simulador por Claude quedan disponibles con su formato actual.
+La variante ChatGPT del Simulador reutiliza el cálculo y su ventana de hasta 36 meses. Su salida es un resumen para conversación. Omite saldos de bancos, detalle de facturas abiertas, proveedores, clientes y nombres de productos. No ejecuta el acceso a Zoho. El modo de totales consulta solo los campos necesarios y omite la lectura de cuentas por pagar, la configuración de conciliación y el acceso a la caja de Zoho. El cálculo compartido lee fuentes de forma independiente. Una fuente con error aparece con `ok:false`; los totales pueden estar incompletos. La herramienta web y el contrato completo del Simulador por Claude quedan disponibles con su formato actual.
 
 ## OAuth, autorización y renovación
 
@@ -93,11 +93,13 @@ Cada solicitud valida firma con el JWKS del emisor fijo, algoritmo, tipo de acce
 
 ## IAM y secretos por interfaz web
 
+La [segunda revisión y guía de operación](MCP-CHATGPT-OPERACION.md) recomienda para el piloto el rol personalizado condicionado a `(default)` y documenta los pasos web. La cuenta de ejecución necesita `datastore.entities.get`, `datastore.entities.list` y, en una vinculación separada, `roles/logging.logWriter`.
+
 `CLAUDE.md` registra el 403 histórico de Secret Manager para la cuenta de despliegue Firebase. El código y los dos workflows de funciones confirman que `MCP_API_KEY` y `ZOHO_SECRET` se inyectan desde GitHub al archivo de entorno. Esta revisión no consulta IAM actual, no usa esos secretos ni agrega `defineSecret` a las funciones. El secreto de cliente OAuth se copia directamente **de Auth0 a la configuración OAuth de ChatGPT**. Cloud Run valida firmas con claves públicas. Evite pegar secretos o tokens en tickets, chats, URLs o bitácoras.
 
 | Identidad | Permiso mínimo previsto |
 | --- | --- |
-| `mcp-chatgpt@geniuskeeper-36553.iam.gserviceaccount.com` | `roles/datastore.viewer` y `roles/logging.logWriter` en el proyecto. Sin autenticación Firebase, acceso a Secret Manager ni permisos de modificación Firestore. |
+| `mcp-chatgpt@geniuskeeper-36553.iam.gserviceaccount.com` | Rol de lectura Firestore personalizado y condicionado a `(default)`, más `roles/logging.logWriter` en el proyecto. Sin autenticación Firebase, acceso a Secret Manager ni permisos de modificación Firestore. |
 | `mcp-chatgpt-build@geniuskeeper-36553.iam.gserviceaccount.com` | `roles/run.builder` para compilación desde fuente. |
 | `mcp-chatgpt-deploy@geniuskeeper-36553.iam.gserviceaccount.com` | `roles/run.sourceDeveloper` para el despliegue y `roles/serviceusage.serviceUsageConsumer`. `roles/iam.serviceAccountUser` en las dos cuentas anteriores, individualmente. Tras crear el servicio, valide la opción de limitar funciones de despliegue al servicio. |
 | GitHub Actions vía OIDC | `roles/iam.workloadIdentityUser` exclusivamente en la cuenta de despliegue y para el principal federado del repositorio/workflow aprobado. Sin llaves JSON. |
@@ -127,7 +129,9 @@ Cada solicitud valida firma con el JWKS del emisor fijo, algoritmo, tipo de acce
 
 ## Despliegue, conexión y reversión
 
-1. Revise el PR y apruebe explícitamente la publicación. El workflow histórico `firebase-deploy.yml` **despliega Hosting, reglas y funciones con cualquier push a `main`**, incluida una fusión del PR. Coordine esa publicación por separado. Si la aprobación solo cubre Cloud Run, acuerde primero un procedimiento de publicación que suspenda temporalmente el workflow histórico desde **Actions** antes de autorizar la fusión. El workflow de Cloud Run se ejecuta desde `main`. Abrir este PR y publicar su rama no activa el despliegue.
+**Piloto antes de fusionar.** Use la [ruta manual de Cloud Build y Cloud Run](MCP-CHATGPT-OPERACION.md#1-ruta-sin-fusión-ni-cambios-a-github-actions). Compila la revisión aprobada y permite desplegar por digest desde la consola. Los pasos que siguen describen la vía GitHub Actions para una etapa posterior con una fusión autorizada.
+
+1. Revise el PR y apruebe explícitamente la publicación. El workflow histórico `firebase-deploy.yml` **despliega Hosting, reglas y funciones con cualquier push a `main`**, incluida una fusión del PR. Coordine esa publicación por separado. Si la aprobación solo cubre Cloud Run, use la ruta manual del piloto. El workflow nuevo de GitHub Actions se ejecuta desde `main`. Abrir este PR y publicar su rama no activa el despliegue.
 2. Tras la aprobación y con el workflow en `main`, abra **GitHub → Actions → Llevar MCP ChatGPT a Cloud Run → Run workflow** y elija `main`. Apruebe el job de entorno. El job empaqueta exclusivamente el punto de entrada de Cloud Run y sus módulos, prepara el servicio `mcp-chatgpt` y no ejecuta Firebase CLI. La primera publicación se crea privada en IAM. Actualizaciones posteriores crean una revisión sin dirigir tráfico a ella.
 3. En **Google Cloud → Cloud Run → mcp-chatgpt**, compruebe la URL regional determinista, cuenta de ejecución y variables. Para el piloto, seleccione **Security → Allow public access** en este servicio únicamente. Esto permite que ChatGPT alcance los metadatos y presente su Bearer de Auth0. Desde el navegador compruebe que la ruta de metadatos anuncia la URL canónica y que `/mcp` devuelve un reto OAuth ante una solicitud anónima. Revise la exclusión de logs de URLs con query antes de abrir al público. [URLs Cloud Run](https://cloud.google.com/run/docs/triggering/https-request) · [Acceso público Cloud Run](https://cloud.google.com/run/docs/authenticating/public).
 4. Como propietario o administrador de ChatGPT Business, abra **Complementos → + → Agregar servidor MCP personalizado**. En la UI heredada, vaya a **Configuración del espacio de trabajo → Aplicaciones → Crear**. Nombre sugerido **Lacteoca AI · GK, Kroma y Simulador**. Ingrese la URL MCP, elija **OAuth**, el registro **prerregistrado / credenciales estáticas** e introduzca Client ID y Client Secret directamente desde Auth0. Use el discovery del emisor. Si la pantalla exige configuración manual, copie `authorization_endpoint` y `token_endpoint` del discovery. Si pide scopes, solicite `lacteoca:read simulador:read offline_access` para el piloto completo. Auth0 puede añadir los scopes OIDC anunciados que solicite ChatGPT. Configure el callback indicado por ChatGPT y enlace la cuenta de piloto. [Conectar servidores MCP personalizados](https://help.openai.com/es-419/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
@@ -157,8 +161,10 @@ La capa de recursos OAuth y auditoría se puede reutilizar en GanaderoOS. Cada s
 | `functions/handlers/mcpChatgptPolicy.js` | Autorización por identidad y alcance, proyección y política del Simulador. |
 | `functions/chatgptIndex.js` | Entrada de Cloud Run aislada del índice Firebase. |
 | `functions/handlers/mcpServer.js` | Reutilización de registro y transporte, aplicación de política de lectura, anotaciones y protección de `/estado`. |
-| `functions/handlers/simulador.js` | Variante que lista escenarios de Lacteoca con proyección mínima. |
+| `functions/handlers/simulador.js` | Variante que lista escenarios de Lacteoca con proyección mínima y limita los datos consultados para los totales. |
 | `functions/package.json`, `functions/package-lock.json` | Dependencias explícitas de Express y JOSE. |
 | `.github/workflows/deploy-mcp-chatgpt.yml` | Despliegue manual, federado y aislado en Cloud Run. |
 | `tests/mcpChatgpt.e2e.test.mjs`, `tests/mcp.e2e.test.mjs` | Pruebas en proyectos demo y verificación del diagnóstico protegido y bitácora heredada. |
 | `docs/MCP-CHATGPT.md` | Esta guía de integración y operación. |
+| `docs/MCP-CHATGPT-OPERACION.md` | Segunda revisión, pasos web y recuperación gradual de las 16 herramientas. |
+| `deploy/mcp-chatgpt/` | Dockerfile y configuración de compilación manual, con verificación del SHA y publicación de imagen. |
