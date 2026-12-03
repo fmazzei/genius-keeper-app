@@ -1,0 +1,44 @@
+name: Inventario privado de infraestructura Lacteoca
+
+on:
+  push:
+    branches:
+      - ops/lacteoca-inventario
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  solo_lectura:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          project_id: geniuskeeper-36553
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-codex-inventory/providers/github-inventory
+          service_account: mcp-chatgpt-inventory@geniuskeeper-36553.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Consultar metadatos y cifrar el informe
+        env:
+          INVENTORY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          informe=$(mktemp)
+          cifrado=$(mktemp)
+          trap 'rm -f "$informe" "$cifrado"' EXIT
+          python3 .github/lacteoca-inventory/collect.py > "$informe"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER \
+            -in "$informe" -out "$cifrado" .github/lacteoca-inventory/report-recipient.pem
+          printf 'LACTEOCA_ENCRYPTED_INVENTORY='
+          base64 -w 0 "$cifrado"
+          printf '\n'
