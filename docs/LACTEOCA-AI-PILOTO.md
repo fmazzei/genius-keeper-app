@@ -2,6 +2,8 @@
 
 Revisión del PR #36, 3 de diciembre de 2026.
 
+Consulte el [alcance operativo y la matriz de permisos](LACTEOCA-AI-ALCANCE.md) para la transición completa, y la [guía de automatización federada](LACTEOCA-AI-AUTOMATIZACION.md) para preparar revisiones posteriores al piloto.
+
 ## Arquitectura y orden de puesta en marcha
 
 **Usar Auth0 Free como emisor común y Cloud Run bajo demanda por proyecto.** Publicar primero el servicio del PR #36 para Genius Keeper, Kroma y Simulador. Ese servicio ya reutiliza el registro de herramientas, el acceso a Firestore y el cálculo compartido. La cuenta de ejecución, los datos, las bitácoras y la URL OAuth quedan en `geniuskeeper-36553`. Preparar GanaderoOS después en su propio repositorio y proyecto, reutilizando el patrón OAuth y sus módulos de informes y datos. Ambos servicios nuevos pueden escalar a cero.
