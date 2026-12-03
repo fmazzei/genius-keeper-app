@@ -1,14 +1,14 @@
 const { randomUUID } = require("node:crypto");
 const { createRemoteJWKSet, jwtVerify } = require("jose");
 const { crearServidor, atenderMcp } = require("./mcpServer");
-const { ALCANCES, CONSULTA, HERRAMIENTAS, crearPolitica } = require("./mcpChatgptPolicy");
+const { ALCANCES, ALCANCES_LECTURA, CONSULTA, ESCRITURA_SIMULADOR, HERRAMIENTAS, crearPolitica } = require("./mcpChatgptPolicy");
 
 const RUTA_MCP = "/mcp";
 const RUTA_METADATA = "/.well-known/oauth-protected-resource";
 const ID_CLIENTE = /^[a-zA-Z0-9_-]{1,128}$/;
 const SUJETO = /^[a-zA-Z0-9_:.@|-]{1,180}$/;
 const VIDA_MAXIMA = 600;
-const ALCANCES_CONEXION = [...ALCANCES, "offline_access"].join(" ");
+const ALCANCES_CONEXION = [...ALCANCES_LECTURA, "offline_access"].join(" ");
 
 function urlHttps(url, ruta) {
     let u;
@@ -50,10 +50,11 @@ function crearHandler({ config, registrar, claves = createRemoteJWKSet(new URL("
     timeoutDuration: 3500,
 }) }) {
     const metadataUrl = new URL(RUTA_METADATA + RUTA_MCP, config.resource).href;
+    const admiteEscritura = [...config.usuarios.values()].some(permisos => permisos.has(ESCRITURA_SIMULADOR));
     const metadata = {
         resource: config.resource,
         authorization_servers: [config.issuer],
-        scopes_supported: ALCANCES,
+        scopes_supported: admiteEscritura ? ALCANCES : ALCANCES_LECTURA,
         bearer_methods_supported: ["header"],
     };
     const desafío = (error, alcance = ALCANCES_CONEXION) =>
@@ -106,11 +107,12 @@ function crearHandler({ config, registrar, claves = createRemoteJWKSet(new URL("
         if (req.method !== "POST") return res.set("Allow", "POST").sendStatus(405);
         if (Array.isArray(req.body)) return rechazar(400, "lote_jsonrpc_no_admitido");
 
+        const actor = { correlacion, sujeto: claims.sub, cliente: claims.client_id, emisor: config.issuer };
         const auditar = async (evento) => {
+            const operacion = HERRAMIENTAS.get(evento.herramienta)?.[0] === ESCRITURA_SIMULADOR ? "escritura" : "lectura";
             try {
                 await registrar({
-                    ...evento, correlacion, sujeto: claims.sub, cliente: claims.client_id,
-                    emisor: config.issuer, operacion: "lectura", fecha: new Date().toISOString(),
+                    ...evento, ...actor, operacion, fecha: new Date().toISOString(),
                 });
             } catch {
                 console.error(JSON.stringify({ evento: "mcp_oauth_auditoria_fallida", correlacion }));
@@ -134,7 +136,7 @@ function crearHandler({ config, registrar, claves = createRemoteJWKSet(new URL("
             }
             if (!politica.alcance(nombre)) return rechazar(403, "herramienta_no_autorizada");
         }
-        return atenderMcp(crearServidor({ politica }), req, res);
+        return atenderMcp(crearServidor({ politica, actor }), req, res);
     };
 }
 

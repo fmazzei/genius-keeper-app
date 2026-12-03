@@ -2,7 +2,9 @@ const admin = require("firebase-admin");
 
 const CONSULTA = "lacteoca:read";
 const SIMULADOR = "simulador:read";
-const ALCANCES = [CONSULTA, SIMULADOR];
+const ESCRITURA_SIMULADOR = "simulador:write";
+const ALCANCES_LECTURA = [CONSULTA, SIMULADOR];
+const ALCANCES = [...ALCANCES_LECTURA, ESCRITURA_SIMULADOR];
 const EMPRESA = "lacteoca";
 const ID = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -30,6 +32,7 @@ const HERRAMIENTAS = new Map([
     ["leer_documento", [CONSULTA, "Lee los campos autorizados de un documento de una colección raíz permitida."]],
     ["simulador_datos_reales", [SIMULADOR, "Resumen mensual del Simulador de Lacteoca. Incluye totales, sin caja de Zoho ni detalle de terceros."]],
     ["simulador_escenarios", [SIMULADOR, "Lista los identificadores, tipos y estado de los escenarios del Simulador de Lacteoca."]],
+    ["simulador_escenario_editar", [ESCRITURA_SIMULADOR, "Edita el nombre o la nota de un escenario activo de Lacteoca. Incluye el motivo del cambio."]],
 ]);
 
 class AccesoDenegado extends Error {}
@@ -133,11 +136,12 @@ function crearPolitica({ permisos, registrar }) {
             id: e.id, tipo: e.tipo === "base" ? "base" : "escenario", active: e.active,
         })),
         async ejecutar(nombre, args, fn) {
+            const escritura = HERRAMIENTAS.get(nombre)?.[0] === ESCRITURA_SIMULADOR;
             let resultado;
             let error;
             try {
                 validar(alcance(nombre));
-                validarLectura(nombre, args || {});
+                if (!escritura) validarLectura(nombre, args || {});
                 resultado = await fn(args || {});
             } catch (e) {
                 error = e instanceof AccesoDenegado ? "denegada" : "error";
@@ -145,15 +149,17 @@ function crearPolitica({ permisos, registrar }) {
             try {
                 await registrar({ herramienta: nombre, resultado: error || "correcta" });
             } catch {
-                error = "error";
+                // Una escritura aplicada ya tiene su copia y auditoría transaccional.
+                if (!resultado?.auditoriaPersistida) error = "error";
             }
             if (error) return {
                 isError: true,
-                content: [{ type: "text", text: error === "denegada" ? "Consulta fuera de los permisos del complemento." : "Consulta no disponible." }],
+                content: [{ type: "text", text: escritura ? "No se pudo editar el escenario."
+                    : error === "denegada" ? "Consulta fuera de los permisos del complemento." : "Consulta no disponible." }],
             };
             return { content: [{ type: "text", text: JSON.stringify(resultado.salida) }] };
         },
     };
 }
 
-module.exports = { ALCANCES, CONSULTA, HERRAMIENTAS, crearPolitica };
+module.exports = { ALCANCES, ALCANCES_LECTURA, CONSULTA, ESCRITURA_SIMULADOR, HERRAMIENTAS, crearPolitica };

@@ -27,11 +27,13 @@ const clientId = 'chatgpt-prueba';
 const subject = 'auth0|persona-aprobada';
 const consulta = 'lacteoca:read';
 const simulador = 'simulador:read';
+const escritura = 'simulador:write';
+const editor = 'auth0|editor-simulador';
 const config = cargarConfiguracion({
     CHATGPT_MCP_RESOURCE: resource,
     CHATGPT_MCP_ISSUER: issuer,
     CHATGPT_MCP_CLIENT_ID: clientId,
-    CHATGPT_MCP_SUBJECTS: JSON.stringify({ [subject]: [consulta, simulador], 'auth0|consulta': [consulta] }),
+    CHATGPT_MCP_SUBJECTS: JSON.stringify({ [subject]: [consulta, simulador], 'auth0|consulta': [consulta], [editor]: [consulta, simulador, escritura] }),
 });
 const marcador = 'DATO-FICTICIO-DE-CREDENCIAL';
 const { privateKey, publicKey } = await generateKeyPair('RS256');
@@ -116,7 +118,7 @@ test('ChatGPT MCP por HTTP con Firestore de pruebas', async (t) => {
         for (const ruta of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
             const datos = await fetch(url + ruta).then(r => r.json());
             assert.deepEqual(datos, {
-                resource, authorization_servers: [issuer], scopes_supported: [consulta, simulador], bearer_methods_supported: ['header'],
+                resource, authorization_servers: [issuer], scopes_supported: [consulta, simulador, escritura], bearer_methods_supported: ['header'],
             });
         }
         assert.equal((await fetch(url + '/.well-known/oauth-authorization-server')).status, 404);
@@ -287,5 +289,52 @@ test('ChatGPT MCP por HTTP con Firestore de pruebas', async (t) => {
         assert.equal((await call('leer_documento', { ruta: 'facturas_vendedor/oauth-01' })).payload.result.isError, true);
         const telemetria = JSON.stringify({ auditoria, mensajes });
         for (const valor of [token, marcador, 'facturas_vendedor/oauth-01', 'rotado-fixture']) assert.ok(!telemetria.includes(valor));
+    });
+
+    await t.test('edición de escenarios con permiso explícito y copia transaccional', async () => {
+        const nombre = 'simulador_escenario_editar';
+        const inicial = { empresaId: 'lacteoca', tipo: 'escenario', active: true, nombre: 'Inicial', datos: marcador };
+        const escenario = db.doc('simulador_escenarios/oauth-edicion');
+        await Promise.all([
+            escenario.set(inicial),
+            db.doc('simulador_escenarios/oauth-archivado').set({ ...inicial, active: false }),
+            db.doc('simulador_escenarios/oauth-otra').set({ ...inicial, empresaId: 'otra' }),
+        ]);
+        const datos = { id: escenario.id, nombre: 'Actualizado', nota: 'Nota de prueba', motivo: 'Revisión de prueba' };
+        const tokenSinPerfil = await crearToken({ scope: `${consulta} ${simulador} ${escritura}` });
+        const tokenSinAlcance = await crearToken({ sub: editor });
+        const bearer = await crearToken({ sub: editor, scope: `${consulta} ${simulador} ${escritura}` });
+        assert.equal((await call(nombre, datos, { bearer: tokenSinPerfil })).payload.error, 'herramienta_no_autorizada');
+        assert.match((await call(nombre, datos, { bearer: tokenSinAlcance })).res.headers.get('www-authenticate'), /simulador:write/);
+        const lista = await rpc('tools/list', {}, { bearer }).then(r => r.json());
+        const herramienta = lista.result.tools.find(tool => tool.name === nombre);
+        assert.equal(herramienta.annotations.readOnlyHint, false);
+        assert.deepEqual(herramienta._meta.securitySchemes[0].scopes, [escritura]);
+
+        for (const id of ['oauth-base', 'oauth-otra', 'oauth-archivado', 'inexistente']) {
+            assert.equal((await call(nombre, { ...datos, id }, { bearer })).payload.result.isError, true);
+        }
+        falloAuditoria = 'iniciada';
+        assert.equal((await call(nombre, datos, { bearer })).res.status, 503);
+        assert.deepEqual((await escenario.get()).data(), inicial);
+
+        falloAuditoria = 'correcta';
+        const r = await call(nombre, { ...datos, tipo: 'base', empresaId: 'otra', datos: '{}' }, { bearer });
+        const { cambioId, aplicado } = JSON.parse(r.salida);
+        assert.equal(aplicado, true);
+        falloAuditoria = undefined;
+        const nuevo = (await escenario.get()).data();
+        assert.deepEqual({ ...nuevo, guardadoEn: undefined }, { ...inicial, nombre: datos.nombre, nota: datos.nota, guardadoEn: undefined });
+        const copia = (await db.doc(`mcp_cambios/${cambioId}`).get()).data();
+        assert.deepEqual(copia.antes, inicial);
+        assert.equal(copia.herramienta, nombre);
+        assert.equal(copia.motivo, datos.motivo);
+        assert.equal(copia.actor.sujeto, editor);
+        assert.equal(copia.actor.correlacion, r.res.headers.get('x-request-id'));
+        assert.match(copia.firmaDespues, /^[a-f0-9]{64}$/);
+        assert.equal(auditoria.find(e => e.correlacion === copia.actor.correlacion).operacion, 'escritura');
+        assert.deepEqual(JSON.parse((await call(nombre, datos, { bearer })).salida), { id: escenario.id, aplicado: false });
+        assert.deepEqual((await escenario.get()).data(), nuevo);
+        assert.ok(!JSON.stringify(auditoria).includes(datos.motivo));
     });
 });
