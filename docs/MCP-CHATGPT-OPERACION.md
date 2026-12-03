@@ -2,6 +2,8 @@
 
 Revisión del PR #36, 2 de diciembre de 2026. Esta guía permite autorizar la compilación, la publicación de Cloud Run y la apertura del piloto por separado. Las instrucciones presuponen que Lacteoca aprueba cada cambio de infraestructura y el uso de un tenant de Auth0.
 
+La [decisión del piloto Lacteoca AI](LACTEOCA-AI-PILOTO.md) reúne el plan Auth0 Free, la extensión a GanaderoOS y la matriz de aceptación.
+
 ## 1. Ruta sin fusión ni cambios a GitHub Actions
 
 **Usar Cloud Build para compilar y Cloud Run para desplegar por digest.** El workflow nuevo del PR usa `workflow_dispatch`, que exige que el archivo exista en la rama predeterminada. Además, el job actual solo se habilita para `main`. Ejecutar ese workflow sobre una rama de trabajo requiere un cambio previo en la rama predeterminada. La vía de abajo mantiene todos los workflows históricos activos con sus disparadores actuales. El PR puede permanecer en borrador. [GitHub Actions manuales](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
@@ -44,23 +46,9 @@ Para un piloto de lectura, propongo el rol condicionado y las proyecciones sobre
 ### A. Auth0
 
 1. En **Google Cloud → IAM y administración → Configuración**, confirme proyecto `geniuskeeper-36553`, número `362565450545` y URL prevista `https://mcp-chatgpt-362565450545.us-central1.run.app/mcp`. En **Auth0 → Settings → Advanced**, revise el efecto de la opción a nivel de tenant y active **Resource Parameter Compatibility Profile** para el tenant piloto autorizado.
-2. En **Applications → APIs → Create API**, registre esa URL como **Identifier**. Configure **RS256**, **IETF JWT Profile (RFC 9068)**, vencimiento **300 s** en los flujos disponibles y **Allow Offline Access**. Agregue `lacteoca:read` y `simulador:read` en **Permissions**. Si usa RBAC, asigne los permisos a las identidades piloto correspondientes. Si su tenant separa acceso delegado por cliente, autorice exclusivamente la aplicación del próximo paso para esta API.
+2. En **Applications → APIs → Create API**, registre esa URL como **Identifier**. Configure **RS256**, **IETF JWT Profile (RFC 9068)**, vencimiento **300 s** en los flujos disponibles y **Allow Offline Access**. Agregue `lacteoca:read` y `simulador:read` en **Permissions**. Para el plan Free, mantenga **Enable RBAC** apagado. Los scopes de esta API se intersectan con los permisos locales por sujeto en Cloud Run. Si su tenant separa acceso delegado por cliente, autorice exclusivamente la aplicación del próximo paso para esta API.
 3. En **Applications → Applications → Create Application**, cree **Lacteoca ChatGPT MCP**, tipo **Regular Web Application**. En **Credentials** elija **Client Secret (Post)** para el piloto. En **Settings → Advanced Settings → Grant Types** deje **Authorization Code** y **Refresh Token**. Habilite rotación de refresh token en **Settings** y fije plazos absolutos y de inactividad, por ejemplo 30 y 7 días. Limite las conexiones de login a las del piloto y cree o seleccione una persona en **User Management → Users**. Copie su **User ID**, omitido de los registros públicos.
-4. Abra **Actions → Library → Create Action → Build From Scratch → Login / Post Login**. Pegue esta acción de ejemplo y reemplace el marcador por el **Client ID** de la aplicación. El Client ID identifica al cliente y es distinto de su secreto. Use **Deploy** en Auth0 y vincule la Action en **Actions → Triggers → post-login**, luego **Apply**. Esta activación es un cambio de Auth0 y corresponde a la fase autorizada. Compruebe el simulador de Action y el flujo real antes de publicar el complemento.
-
-   ```js
-   exports.onExecutePostLogin = async (event, api) => {
-     if (event.client.client_id !== 'CLIENT_ID_DE_LA_APLICACION') return;
-     if (event.transaction?.protocol === 'oauth2-refresh-token') return;
-     const query = event.request?.query;
-     if (query?.code_challenge_method !== 'S256' ||
-         typeof query?.code_challenge !== 'string' ||
-         !/^[A-Za-z0-9_-]{43}$/.test(query.code_challenge)) {
-       api.access.deny('La conexión requiere PKCE S256.');
-     }
-   };
-   ```
-
+4. Abra **Actions → Library → Create Action → Build From Scratch → Login / Post Login**. Pegue [la Action de PKCE](../deploy/mcp-chatgpt/auth0-post-login.cjs) y reemplace el marcador por el **Client ID**. Es un identificador público distinto del secreto. Use **Deploy** en Auth0, vincule la Action en **Actions → Triggers → post-login** y pulse **Apply**. Una sola Action puede cubrir GK y GanaderoOS cuando se agregue el segundo Client ID. Compruebe el simulador de Action, el flujo real y el rechazo sin S256 antes de publicar el complemento.
 5. En el navegador abra `https://<dominio-del-tenant>/.well-known/openid-configuration`. Verifique el issuer exacto con barra final, los endpoints y `S256`. En **Allowed Callback URLs** agregue el callback exacto que aparecerá en la fase D. Si Auth0 exige la URL para guardar antes de ese punto, guarde el resto de la configuración y vuelva a ella tras crear el complemento en borrador.
 
 ### B. Google Cloud y compilación

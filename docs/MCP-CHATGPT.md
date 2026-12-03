@@ -1,5 +1,7 @@
 # MCP de Lacteoca para ChatGPT Business
 
+La [decisión del piloto Lacteoca AI](LACTEOCA-AI-PILOTO.md) reúne el plan Auth0 Free, la extensión a GanaderoOS y la matriz de aceptación.
+
 ## Decisión
 
 Se incorpora un servidor de recursos OAuth en **Cloud Run**, en `geniuskeeper-36553 / us-central1`, con **Auth0** como emisor administrado y un cliente ChatGPT prerregistrado. La URL prevista es **`https://mcp-chatgpt-362565450545.us-central1.run.app/mcp`**. El número de proyecto procede de la configuración Firebase versionada. Antes de registrar la API, confírmelo en **Google Cloud → IAM y administración → Configuración**. La URL debe coincidir exactamente en Auth0, ChatGPT y Cloud Run.
@@ -167,4 +169,6 @@ La capa de recursos OAuth y auditoría se puede reutilizar en GanaderoOS. Cada s
 | `tests/mcpChatgpt.e2e.test.mjs`, `tests/mcp.e2e.test.mjs` | Pruebas en proyectos demo y verificación del diagnóstico protegido y bitácora heredada. |
 | `docs/MCP-CHATGPT.md` | Esta guía de integración y operación. |
 | `docs/MCP-CHATGPT-OPERACION.md` | Segunda revisión, pasos web y recuperación gradual de las 16 herramientas. |
-| `deploy/mcp-chatgpt/` | Dockerfile y configuración de compilación manual, con verificación del SHA y publicación de imagen. |
+| `deploy/mcp-chatgpt/` | Dockerfile, compilación manual con verificación de SHA y plantilla de Action S256 de Auth0. |
+| `docs/LACTEOCA-AI-PILOTO.md` | Decisión Auth0 Free, identidad común, revisión de GanaderoOS, costos y aceptación web e iPhone. |
+| `tests/mcpAuth0Action.test.cjs` | Pruebas del alcance y comportamiento de la Action S256. |
