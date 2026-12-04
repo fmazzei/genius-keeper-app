@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -24,7 +25,7 @@ class DeliveryCheckError(ValueError):
 
 def report(message):
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(path, "a", encoding="utf-8") as summary:
+        with Path(path).open("a", encoding="utf-8") as summary:
             summary.write(message + "\n\n")
 
 
