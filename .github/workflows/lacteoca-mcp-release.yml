@@ -157,12 +157,12 @@ jobs:
           service_url="https://run.googleapis.com/v2/projects/$PROJECT/locations/$REGION/services/$SERVICE"
           curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" "$service_url" |
             jq -e --arg sa "mcp-chatgpt@$PROJECT.iam.gserviceaccount.com" \
-              '(.invokerIamDisabled // false) == false and .template.serviceAccount == $sa' > /dev/null
+              '(.invokerIamDisabled == true) and (.template.serviceAccount == $sa) and ((.scaling.minInstanceCount // 0) == 0) and ((.template.scaling.minInstanceCount // 0) == 0)' > /dev/null
           gcloud run services get-iam-policy "$SERVICE" --project "$PROJECT" --region "$REGION" --format json |
             jq -e 'all(.bindings[]?.members[]?; . != "allUsers" and . != "allAuthenticatedUsers")' > /dev/null
           printf '%s' "$ACCESS_TOKEN" | docker login --username oauth2accesstoken --password-stdin "${IMAGE_REPOSITORY%%/*}"
           docker pull "$image"
           [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" == "$RELEASE_SHA" ]]
           gcloud run services update "$SERVICE" --project "$PROJECT" --region "$REGION" \
-            --image "$image" --invoker-iam-check --min 0 --min-instances 0 --no-traffic --quiet
+            --image "$image" --min 0 --min-instances 0 --max 3 --max-instances 3 --no-traffic --quiet
           printf 'Revisión privada sin tráfico para `%s`\n\nImagen `%s`\n' "$RELEASE_SHA" "$image" >> "$GITHUB_STEP_SUMMARY"

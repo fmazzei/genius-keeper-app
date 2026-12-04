@@ -369,32 +369,6 @@ async function aplicarOperaciones(operaciones, { motivo = null } = {}) {
     return ops.map((o, i) => ({ accion: o.accion, ruta: o.ruta, cambioId: cambiosRefs[i].id, existe: despues[i].exists }));
 }
 
-async function editarDetallesEscenario(db, { id, nombre, nota, motivo }, actor) {
-    const datos = Object.fromEntries(Object.entries({ nombre, nota }).filter(([, valor]) => valor !== undefined));
-    if (!Object.keys(datos).length) throw new Error("Indica un nombre o una nota.");
-
-    const ref = db.collection(simulador.COL_ESCENARIOS).doc(id);
-    const cambio = db.collection("mcp_cambios").doc();
-    return db.runTransaction(async tx => {
-        const antes = (await tx.get(ref)).data();
-        if (antes?.empresaId !== "lacteoca" || antes.tipo !== "escenario" || antes.active === false) {
-            throw new Error("Escenario no editable.");
-        }
-        if (Object.entries(datos).every(([campo, valor]) => antes[campo] === valor)) {
-            return { salida: { id, aplicado: false }, documentos: 0 };
-        }
-        const actualizacion = { ...datos, guardadoEn: admin.firestore.Timestamp.now() };
-        tx.update(ref, actualizacion);
-        tx.create(cambio, {
-            ...copiaCambio({ lote: cambio.id, accion: "actualizar", ruta: ref.path, motivo, antes }),
-            firmaDespues: firma({ ...antes, ...actualizacion }),
-            herramienta: "simulador_escenario_editar",
-            actor,
-        });
-        return { salida: { id, aplicado: true, cambioId: cambio.id }, documentos: 1, auditoriaPersistida: true };
-    });
-}
-
 async function deshacer(cambioId, forzar) {
     const db = admin.firestore();
     const cref = db.collection("mcp_cambios").doc(String(cambioId));
@@ -453,7 +427,7 @@ const FILTRO = z.object({
 });
 
 function crearServidor(contexto = {}) {
-    const { politica, actor } = contexto;
+    const { politica } = contexto;
     const h = (nombre, fn) => politica
         ? (args) => politica.ejecutar(nombre, args, fn)
         : herramienta(nombre, fn, contexto);
@@ -726,17 +700,7 @@ function crearServidor(contexto = {}) {
     }, h("simulador_escenario_archivar", async (args) =>
         resultado(await aplicarOperaciones([simulador.operacionArchivar(args)], { motivo: `Simulador: archivar ${args.id}` }))), true);
 
-    if (politica && actor) {
-        escritura("simulador_escenario_editar", {
-            description: politica.descripcion("simulador_escenario_editar"),
-            inputSchema: {
-                id: z.string().regex(/^[a-z0-9_-]{1,64}$/),
-                nombre: z.string().trim().min(1).max(120).optional(),
-                nota: z.string().trim().max(500).optional(),
-                motivo: z.string().trim().min(1).max(300),
-            },
-        }, h("simulador_escenario_editar", args => editarDetallesEscenario(db, args, actor)), true);
-    }
+    contexto.registrarOperaciones?.(server, db);
 
     return server;
 }

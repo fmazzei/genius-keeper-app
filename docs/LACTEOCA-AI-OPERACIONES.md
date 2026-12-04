@@ -2,6 +2,8 @@
 
 **Propuesta para el PR #36 · 3 de diciembre de 2026.** El piloto de conexión está superado. Reutilizar el complemento Business ya conectado, Auth0, el servicio Cloud Run `mcp-chatgpt`, la cuenta de ejecución y Firestore. La siguiente revisión debe ampliar el catálogo de datos y poner toda escritura detrás de una aprobación humana comprobable. Esta propuesta y el inventario pueden revisarse y probarse fuera de producción.
 
+La implementación y los límites comprobados de la siguiente fase se documentan en la [revisión candidata](LACTEOCA-AI-CANDIDATA.md).
+
 ## Evidencia actual
 
 | Comprobación | Resultado y alcance |

@@ -32,7 +32,6 @@ const HERRAMIENTAS = new Map([
     ["leer_documento", [CONSULTA, "Lee los campos autorizados de un documento de una colección raíz permitida."]],
     ["simulador_datos_reales", [SIMULADOR, "Resumen mensual del Simulador de Lacteoca. Incluye totales, sin caja de Zoho ni detalle de terceros."]],
     ["simulador_escenarios", [SIMULADOR, "Lista los identificadores, tipos y estado de los escenarios del Simulador de Lacteoca."]],
-    ["simulador_escenario_editar", [ESCRITURA_SIMULADOR, "Edita el nombre o la nota de un escenario activo de Lacteoca. Incluye el motivo del cambio."]],
 ]);
 
 class AccesoDenegado extends Error {}
@@ -136,12 +135,11 @@ function crearPolitica({ permisos, registrar }) {
             id: e.id, tipo: e.tipo === "base" ? "base" : "escenario", active: e.active,
         })),
         async ejecutar(nombre, args, fn) {
-            const escritura = HERRAMIENTAS.get(nombre)?.[0] === ESCRITURA_SIMULADOR;
             let resultado;
             let error;
             try {
                 validar(alcance(nombre));
-                if (!escritura) validarLectura(nombre, args || {});
+                validarLectura(nombre, args || {});
                 resultado = await fn(args || {});
             } catch (e) {
                 error = e instanceof AccesoDenegado ? "denegada" : "error";
@@ -149,13 +147,11 @@ function crearPolitica({ permisos, registrar }) {
             try {
                 await registrar({ herramienta: nombre, resultado: error || "correcta" });
             } catch {
-                // Una escritura aplicada ya tiene su copia y auditoría transaccional.
-                if (!resultado?.auditoriaPersistida) error = "error";
+                error = "error";
             }
             if (error) return {
                 isError: true,
-                content: [{ type: "text", text: escritura ? "No se pudo editar el escenario."
-                    : error === "denegada" ? "Consulta fuera de los permisos del complemento." : "Consulta no disponible." }],
+                content: [{ type: "text", text: error === "denegada" ? "Consulta fuera de los permisos del complemento." : "Consulta no disponible." }],
             };
             return { content: [{ type: "text", text: JSON.stringify(resultado.salida) }] };
         },

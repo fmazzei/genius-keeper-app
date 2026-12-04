@@ -11,3 +11,5 @@
 !functions/handlers/zohoApi.js
 !functions/handlers/generado/
 !functions/handlers/generado/simuladorDatos.cjs
+!functions/handlers/operaciones/
+!functions/handlers/operaciones/*.js

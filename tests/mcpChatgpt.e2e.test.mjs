@@ -29,11 +29,18 @@ const consulta = 'lacteoca:read';
 const simulador = 'simulador:read';
 const escritura = 'simulador:write';
 const editor = 'auth0|editor-simulador';
+const crear = 'lacteoca:create', actualizar = 'lacteoca:update', baja = 'lacteoca:delete';
+const clienteWeb = 'aprobacion-fixture';
 const config = cargarConfiguracion({
     CHATGPT_MCP_RESOURCE: resource,
     CHATGPT_MCP_ISSUER: issuer,
     CHATGPT_MCP_CLIENT_ID: clientId,
-    CHATGPT_MCP_SUBJECTS: JSON.stringify({ [subject]: [consulta, simulador], 'auth0|consulta': [consulta], [editor]: [consulta, simulador, escritura] }),
+    CHATGPT_MCP_ESCRITURAS: JSON.stringify({ [editor]: { simulador_escenarios: ['actualizar'],
+        kroma_suppliers: ['crear', 'actualizar', 'compensar'], competitors: ['crear', 'compensar', 'actualizar'] } }),
+    CHATGPT_MCP_KROMA_HISTORICAS: "kroma_materials",
+    CHATGPT_MCP_MODULOS: JSON.stringify({ [editor]: ['gk', 'kroma', 'simulador'] }),
+    CHATGPT_MCP_APROBACION_CLIENT_ID: clienteWeb, CHATGPT_MCP_COMPENSAR_ALTAS: 'true',
+    CHATGPT_MCP_SUBJECTS: JSON.stringify({ [subject]: [consulta, simulador], 'auth0|consulta': [consulta], [editor]: [consulta, simulador, escritura, crear, actualizar, baja] }),
 });
 const marcador = 'DATO-FICTICIO-DE-CREDENCIAL';
 const { privateKey, publicKey } = await generateKeyPair('RS256');
@@ -60,7 +67,9 @@ test('ChatGPT MCP por HTTP con Firestore de pruebas', async (t) => {
     t.mock.method(console, 'error', m => mensajes.push(m));
     const app = express();
     app.use(express.json());
+    let autorizarIntercambio;
     const handler = crearHandler({
+        intercambio: (...args) => autorizarIntercambio(...args),
         config, claves,
         registrar: async evento => {
             if (evento.resultado === falloAuditoria) throw new Error(marcador);
@@ -118,7 +127,7 @@ test('ChatGPT MCP por HTTP con Firestore de pruebas', async (t) => {
         for (const ruta of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
             const datos = await fetch(url + ruta).then(r => r.json());
             assert.deepEqual(datos, {
-                resource, authorization_servers: [issuer], scopes_supported: [consulta, simulador, escritura], bearer_methods_supported: ['header'],
+                resource, authorization_servers: [issuer], scopes_supported: [consulta, simulador, crear, actualizar, baja], bearer_methods_supported: ['header'],
             });
         }
         assert.equal((await fetch(url + '/.well-known/oauth-authorization-server')).status, 404);
@@ -291,50 +300,143 @@ test('ChatGPT MCP por HTTP con Firestore de pruebas', async (t) => {
         for (const valor of [token, marcador, 'facturas_vendedor/oauth-01', 'rotado-fixture']) assert.ok(!telemetria.includes(valor));
     });
 
-    await t.test('edición de escenarios con permiso explícito y copia transaccional', async () => {
-        const nombre = 'simulador_escenario_editar';
-        const inicial = { empresaId: 'lacteoca', tipo: 'escenario', active: true, nombre: 'Inicial', datos: marcador };
-        const escenario = db.doc('simulador_escenarios/oauth-edicion');
-        await Promise.all([
-            escenario.set(inicial),
-            db.doc('simulador_escenarios/oauth-archivado').set({ ...inicial, active: false }),
-            db.doc('simulador_escenarios/oauth-otra').set({ ...inicial, empresaId: 'otra' }),
-        ]);
-        const datos = { id: escenario.id, nombre: 'Actualizado', nota: 'Nota de prueba', motivo: 'Revisión de prueba' };
-        const tokenSinPerfil = await crearToken({ scope: `${consulta} ${simulador} ${escritura}` });
-        const tokenSinAlcance = await crearToken({ sub: editor });
-        const bearer = await crearToken({ sub: editor, scope: `${consulta} ${simulador} ${escritura}` });
-        assert.equal((await call(nombre, datos, { bearer: tokenSinPerfil })).payload.error, 'herramienta_no_autorizada');
-        assert.match((await call(nombre, datos, { bearer: tokenSinAlcance })).res.headers.get('www-authenticate'), /simulador:write/);
-        const lista = await rpc('tools/list', {}, { bearer }).then(r => r.json());
-        const herramienta = lista.result.tools.find(tool => tool.name === nombre);
-        assert.equal(herramienta.annotations.readOnlyHint, false);
-        assert.deepEqual(herramienta._meta.securitySchemes[0].scopes, [escritura]);
-
-        for (const id of ['oauth-base', 'oauth-otra', 'oauth-archivado', 'inexistente']) {
-            assert.equal((await call(nombre, { ...datos, id }, { bearer })).payload.result.isError, true);
-        }
-        falloAuditoria = 'iniciada';
-        assert.equal((await call(nombre, datos, { bearer })).res.status, 503);
-        assert.deepEqual((await escenario.get()).data(), inicial);
-
-        falloAuditoria = 'correcta';
-        const r = await call(nombre, { ...datos, tipo: 'base', empresaId: 'otra', datos: '{}' }, { bearer });
-        const { cambioId, aplicado } = JSON.parse(r.salida);
-        assert.equal(aplicado, true);
+    await t.test('catálogo por sujeto, relaciones y subcolección con dueño verificado', async () => {
         falloAuditoria = undefined;
-        const nuevo = (await escenario.get()).data();
-        assert.deepEqual({ ...nuevo, guardadoEn: undefined }, { ...inicial, nombre: datos.nombre, nota: datos.nota, guardadoEn: undefined });
-        const copia = (await db.doc(`mcp_cambios/${cambioId}`).get()).data();
-        assert.deepEqual(copia.antes, inicial);
-        assert.equal(copia.herramienta, nombre);
-        assert.equal(copia.motivo, datos.motivo);
-        assert.equal(copia.actor.sujeto, editor);
-        assert.equal(copia.actor.correlacion, r.res.headers.get('x-request-id'));
-        assert.match(copia.firmaDespues, /^[a-f0-9]{64}$/);
-        assert.equal(auditoria.find(e => e.correlacion === copia.actor.correlacion).operacion, 'escritura');
-        assert.deepEqual(JSON.parse((await call(nombre, datos, { bearer })).salida), { id: escenario.id, aplicado: false });
-        assert.deepEqual((await escenario.get()).data(), nuevo);
-        assert.ok(!JSON.stringify(auditoria).includes(datos.motivo));
+        const bearer = await crearToken({ sub: editor });
+        const consultaOp = async args => call('consultar_empresa', args, { bearer });
+        await db.doc('depots/planta').set({ empresaId: 'lacteoca', name: 'Planta' });
+        await db.doc('depots/planta/stock/yogur').set({ lotes: [{ lote: 'A', cantidad: 5, token: marcador }], clave: marcador });
+        await db.doc('depots/externo').set({ empresaId: 'otra' });
+        const catalogo = JSON.parse((await call('catalogo_empresarial', {}, { bearer })).salida).recursos;
+        assert.ok(catalogo.length > 55);
+        assert.ok(catalogo.some(x => x.ruta === 'depots/{id}/stock'));
+        assert.equal(catalogo.find(x => x.ruta === 'kroma_production_logs').relaciones.recetaId, 'kroma_recipes');
+        assert.deepEqual(JSON.parse((await consultaOp({ coleccion: 'depots/planta/stock' })).salida).documentos[0].datos,
+            { lotes: [{ lote: 'A', cantidad: 5 }] });
+        for (const args of [{ coleccion: 'depots/externo/stock' }, { coleccion: 'zoho_secure' },
+            { coleccion: 'mcp_ops_recibos' }, { coleccion: 'depots', campos: ['password'] }]) {
+            assert.equal((await consultaOp(args)).payload.result.isError, true);
+        }
+        const fila = JSON.parse((await consultaOp({ coleccion: 'kroma_milk_reception', id: 'oauth-otra' })).salida);
+        assert.deepEqual(fila, { existe: false });
+    });
+
+    await t.test('históricos, cursores por consulta y recursos especiales', async () => {
+        const bearer = await crearToken({ sub: editor });
+        const args = { coleccion: 'kroma_materials', campos: ['nombre', 'costoUSD'], limite: 1, historicosSinEmpresa: true };
+        for (const [id, datos] of [['a-privado', { empresaId: 'otra', nombre: marcador }], ['b-antiguo', { nombre: 'Maíz', costoUSD: marcador }],
+            ['c-antiguo', { nombre: 'Leche', costoUSD: 2 }]]) await db.doc('kroma_materials/' + id).set(datos);
+        const query = async a => call('consultar_empresa', a, { bearer });
+        const primera = JSON.parse((await query(args)).salida);
+        assert.deepEqual(primera.documentos, []);
+        assert.match(primera.cursor, /^[a-f0-9]{48}$/);
+        const segunda = JSON.parse((await query({ ...args, cursor: primera.cursor })).salida);
+        assert.deepEqual(segunda.documentos, [{ id: 'b-antiguo', datos: { nombre: 'Maíz' } }]);
+        assert.equal((await query({ ...args, campos: ['nombre'], cursor: primera.cursor })).payload.result.isError, true);
+        assert.equal((await query({ ...args, coleccion: 'kroma_suppliers' })).payload.result.isError, true);
+        assert.equal((await query({ coleccion: 'settings', id: 'appConfig' })).payload.result.isError, true);
+        assert.equal((await query({ coleccion: 'authenticators/lacteoca_operaciones/authenticators' })).payload.result.isError, true);
+    });
+    await t.test('un consentimiento humano por lote, recuperación, conflicto y permisos independientes', async () => {
+        const bearer = await crearToken({ sub: editor, scope: [consulta, simulador, crear, actualizar, baja].join(' ') });
+        const limitado = await crearToken({ sub: editor, scope: [consulta, actualizar].join(' ') });
+        const op = (name, args, cred = bearer) => call(name, args, { bearer: cred });
+        const correcto = async (name, args, cred) => {
+            const r = await op(name, args, cred);
+            assert.equal(r.res.status, 200);
+            assert.ok(!r.payload.result.isError, name + ': ' + r.salida);
+            return JSON.parse(r.salida);
+        };
+        const id = 'simulador_escenarios/borrador', proveedor = 'kroma_suppliers/campo';
+        const cambios = [{ accion: 'actualizar', ruta: id, valores: { nombre: 'Segundo' } },
+            { accion: 'actualizar', ruta: proveedor, valores: { nombreComercial: 'Campo Norte' } }];
+        await db.doc(id).set({ empresaId: 'lacteoca', tipo: 'escenario', active: true, nombre: 'Primero', datos: marcador });
+        await db.doc(proveedor).set({ empresaId: 'lacteoca', active: true, nombreComercial: 'Campo', numeroCuenta: marcador });
+        const solicitud = operaciones => ({ operaciones, clave: randomUUID(), motivo: 'Validación aislada' });
+        const aprobar = async (plan, sub = editor) => {
+            const ruta = new URL(plan.aprobar).pathname;
+            const inicio = await fetch(url + ruta, { redirect: 'manual' });
+            assert.equal(inicio.status, 303);
+            const authUrl = new URL(inicio.headers.get('location'));
+            const cookie = inicio.headers.get('set-cookie').split(';')[0];
+            const params = authUrl.searchParams;
+            autorizarIntercambio = async (destino, opciones) => {
+                assert.equal(String(destino), issuer + 'oauth/token');
+                assert.equal(createHash('sha256').update(opciones.body.get('code_verifier')).digest('base64url'), params.get('code_challenge'));
+                const jwt = await new SignJWT({ nonce: params.get('nonce'), sub }).setIssuer(issuer).setAudience(clienteWeb)
+                    .setIssuedAt().setExpirationTime('3m').setProtectedHeader({ alg: 'RS256', kid: 'prueba' }).sign(privateKey);
+                return Response.json({ id_token: jwt });
+            };
+            const ret = await fetch(url + '/aprobaciones/retorno', { method: 'POST', body: new URLSearchParams({ code: 'prueba', state: params.get('state') }), redirect: 'manual', headers: { cookie } });
+            if (sub !== editor) return assert.equal(ret.status, 403);
+            assert.equal(ret.status, 303);
+            const nuevaCookie = ret.headers.get('set-cookie').split(';')[0];
+            const vista = await fetch(url + ret.headers.get('location'), { headers: { cookie: nuevaCookie } }).then(r => r.text());
+            assert.ok(vista.includes('Revisar cambio'));
+            assert.ok(!vista.includes(marcador));
+            const csrf = vista.match(/name="csrf" value="([^"]+)"/)[1];
+            const confirmar = (origen, valor) => fetch(url + ruta, { method: 'POST', headers: { cookie: nuevaCookie, origin: origen },
+                body: new URLSearchParams({ csrf: valor }) });
+            assert.equal((await confirmar('https://otro.example', csrf)).status, 403);
+            assert.equal((await confirmar(new URL(resource).origin, 'a'.repeat(43))).status, 403);
+            assert.equal((await confirmar(new URL(resource).origin, csrf)).status, 200);
+            assert.equal((await confirmar(new URL(resource).origin, csrf)).status, 403);
+        };
+        const req = solicitud(cambios);
+        const plan = await correcto('preparar_cambio', req);
+        assert.equal((await correcto('preparar_cambio', req)).id, plan.id);
+        assert.equal((await op('simulador_escenario_editar', { id: 'borrador', nombre: 'X', motivo: 'probar' })).res.status, 403);
+        assert.equal((await op('aplicar_cambio', { id: plan.id })).payload.result.isError, true);
+        await aprobar(plan, subject);
+        await aprobar(plan);
+        assert.equal((await db.doc(id).get()).get('nombre'), 'Primero');
+        assert.equal((await correcto('aplicar_cambio', { id: plan.id })).estado, 'aplicado');
+        assert.equal((await correcto('aplicar_cambio', { id: plan.id })).estado, 'aplicado');
+        assert.equal((await db.doc(id).get()).get('nombre'), 'Segundo');
+        const respaldo = await db.doc('authenticators/lacteoca_operaciones/authenticators/recibo_' + plan.id).get();
+        assert.equal(respaldo.get('aprobacion.sujeto'), editor);
+        assert.ok(!JSON.stringify(respaldo.data()).includes(marcador));
+        const reversion = await correcto('preparar_reversion', { id: plan.id, clave: randomUUID(), motivo: 'Restaurar' });
+        await aprobar(reversion);
+        await correcto('aplicar_cambio', { id: reversion.id });
+        assert.equal((await db.doc(id).get()).get('nombre'), 'Primero');
+        assert.equal((await db.doc(proveedor).get()).get('nombreComercial'), 'Campo');
+        const conflicto = await correcto('preparar_cambio', solicitud(cambios));
+        await aprobar(conflicto);
+        await db.doc(proveedor).update({ nombreComercial: 'Cambio concurrente' });
+        assert.equal((await op('aplicar_cambio', { id: conflicto.id })).payload.result.isError, true);
+        assert.equal((await db.doc(id).get()).get('nombre'), 'Primero');
+        for (const [ruta, tipo, active, empresaId] of [['base-fija', 'base', true, 'lacteoca'],
+            ['archivado', 'escenario', false, 'lacteoca'], ['ajeno', 'escenario', true, 'otra']]) {
+            await db.doc('simulador_escenarios/' + ruta).set({ tipo, active, empresaId, nombre: 'Original' });
+            const intent = solicitud([{ ...cambios[0], ruta: 'simulador_escenarios/' + ruta }]);
+            assert.equal((await op('preparar_cambio', intent)).payload.result.isError, true);
+        }
+        const caducado = await correcto('preparar_cambio', solicitud([cambios[0]]));
+        await aprobar(caducado);
+        await db.doc('authenticators/lacteoca_operaciones/authenticators/plan_' + caducado.id).update({ caduca: Date.now() - 1000 });
+        assert.equal((await op('aplicar_cambio', { id: caducado.id })).payload.result.isError, true);
+        const alta = solicitud([{ accion: 'crear', ruta: 'competitors/muestra', valores: { name: 'A', brand: 'A', weight_g: 50, category: 'direct' } }]);
+        assert.equal((await op('preparar_cambio', alta, limitado)).payload.result.isError, true);
+        const soloAlta = await crearToken({ sub: editor, scope: [consulta, crear].join(' ') });
+        assert.equal((await op('preparar_cambio', solicitud(cambios), soloAlta)).payload.result.isError, true);
+        const nuevo = await correcto('preparar_cambio', alta, soloAlta);
+        await aprobar(nuevo);
+        await correcto('aplicar_cambio', { id: nuevo.id }, soloAlta);
+        assert.equal((await db.doc('competitors/muestra').get()).get('active'), true);
+        const anular = await correcto('preparar_reversion', { id: nuevo.id, clave: randomUUID(), motivo: 'Anular alta' });
+        await aprobar(anular);
+        await correcto('aplicar_cambio', { id: anular.id });
+        assert.equal((await db.doc('competitors/muestra').get()).get('active'), false);
+        const proveedorNuevo = await correcto('preparar_cambio', solicitud([{ accion: 'crear', ruta: 'kroma_suppliers/campo-nuevo',
+            valores: { nombreComercial: 'Campo Nuevo' } }]), soloAlta);
+        await aprobar(proveedorNuevo);
+        await correcto('aplicar_cambio', { id: proveedorNuevo.id }, soloAlta);
+        assert.deepEqual((await db.doc('kroma_suppliers/campo-nuevo').get()).get('tipos'), []);
+        assert.equal((await op('preparar_reversion', { id: proveedorNuevo.id, clave: randomUUID(), motivo: 'Anular' }, soloAlta)).payload.result.isError, true);
+        for (const extra of [{ accion: 'borrar', ruta: id, valores: {} }, { accion: 'actualizar', ruta: 'gk_comandos/uno', valores: { tipo: 'a' } },
+            { accion: 'actualizar', ruta: id, valores: { empresaId: 'otra' } }]) {
+            assert.equal((await op('preparar_cambio', solicitud([extra]))).payload.result.isError, true);
+        }
     });
 });

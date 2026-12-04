@@ -1,8 +1,11 @@
 const { randomUUID } = require("node:crypto");
 const { createRemoteJWKSet, jwtVerify } = require("jose");
 const { crearServidor, atenderMcp } = require("./mcpServer");
-const { ALCANCES, ALCANCES_LECTURA, CONSULTA, ESCRITURA_SIMULADOR, HERRAMIENTAS, crearPolitica } = require("./mcpChatgptPolicy");
+const { ALCANCES, ALCANCES_LECTURA, CONSULTA, HERRAMIENTAS, crearPolitica } = require("./mcpChatgptPolicy");
 
+const admin = require("firebase-admin");
+const ops = require("./operaciones");
+const { navegador } = require("./operaciones/aprobaciones");
 const RUTA_MCP = "/mcp";
 const RUTA_METADATA = "/.well-known/oauth-protected-resource";
 const ID_CLIENTE = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -38,23 +41,30 @@ function cargarConfiguracion(env) {
     const usuarios = new Map();
     for (const [sub, permisos] of Object.entries(configurados)) {
         if (!SUJETO.test(sub) || sub.endsWith("@clients") || !Array.isArray(permisos)
-            || !permisos.includes(CONSULTA) || permisos.some(p => !ALCANCES.includes(p))) {
+            || !permisos.includes(CONSULTA) || permisos.some(p => ![...ALCANCES, ops.CREATE, ops.UPDATE, ops.DELETE].includes(p))) {
             throw new Error("Permisos de identidad inválidos.");
         }
         usuarios.set(sub, new Set(permisos));
     }
-    return { resource: env.CHATGPT_MCP_RESOURCE, issuer: env.CHATGPT_MCP_ISSUER, clientId: env.CHATGPT_MCP_CLIENT_ID, usuarios };
+    return { ...ops.configuracion(env, usuarios), resource: env.CHATGPT_MCP_RESOURCE, issuer: env.CHATGPT_MCP_ISSUER, clientId: env.CHATGPT_MCP_CLIENT_ID, usuarios };
 }
 
-function crearHandler({ config, registrar, claves = createRemoteJWKSet(new URL(".well-known/jwks.json", config.issuer), {
+function crearHandler({ config, registrar, intercambio, claves = createRemoteJWKSet(new URL(".well-known/jwks.json", config.issuer), {
     timeoutDuration: 3500,
 }) }) {
     const metadataUrl = new URL(RUTA_METADATA + RUTA_MCP, config.resource).href;
-    const admiteEscritura = [...config.usuarios.values()].some(permisos => permisos.has(ESCRITURA_SIMULADOR));
+    const scopes = new Set(ALCANCES_LECTURA);
+    if (config.clienteAprobacion) {
+        for (const [sub, permisos] of config.usuarios) {
+            if (config.modulos.has(sub)) for (const p of [ops.CREATE, ops.UPDATE, ops.DELETE]) if (permisos.has(p)) scopes.add(p);
+        }
+    }
+    const web = config.clienteAprobacion && navegador({ db: admin.firestore(), config, claves, intercambio,
+        contexto: sub => ops.contexto(config, sub, config.usuarios.get(sub)) });
     const metadata = {
         resource: config.resource,
         authorization_servers: [config.issuer],
-        scopes_supported: admiteEscritura ? ALCANCES : ALCANCES_LECTURA,
+        scopes_supported: [...scopes],
         bearer_methods_supported: ["header"],
     };
     const desafío = (error, alcance = ALCANCES_CONEXION) =>
@@ -70,6 +80,10 @@ function crearHandler({ config, registrar, claves = createRemoteJWKSet(new URL("
             if (challenge) res.set("WWW-Authenticate", challenge);
             return res.status(status).json({ error: razon });
         };
+        if (web && req.path.startsWith("/aprobaciones/")) {
+            req.url = req.url.slice("/aprobaciones".length);
+            return web(req, res, () => res.sendStatus(404));
+        }
         if (req.originalUrl.includes("?")) return rechazar(400, "url_invalida");
         const origin = req.get("origin");
         if (origin && origin !== "https://chatgpt.com") return rechazar(403, "origen_no_permitido");
@@ -108,8 +122,9 @@ function crearHandler({ config, registrar, claves = createRemoteJWKSet(new URL("
         if (Array.isArray(req.body)) return rechazar(400, "lote_jsonrpc_no_admitido");
 
         const actor = { correlacion, sujeto: claims.sub, cliente: claims.client_id, emisor: config.issuer };
+        const ctx = ops.contexto(config, claims.sub, permisos);
         const auditar = async (evento) => {
-            const operacion = HERRAMIENTAS.get(evento.herramienta)?.[0] === ESCRITURA_SIMULADOR ? "escritura" : "lectura";
+            const operacion = ["preparar_cambio", "aplicar_cambio", "preparar_reversion"].includes(evento.herramienta) ? "escritura" : "lectura";
             try {
                 await registrar({
                     ...evento, ...actor, operacion, fecha: new Date().toISOString(),
@@ -122,11 +137,11 @@ function crearHandler({ config, registrar, claves = createRemoteJWKSet(new URL("
         const politica = crearPolitica({ permisos, registrar: auditar });
         if (req.body?.method === "tools/call") {
             const nombre = req.body.params?.name;
-            const alcance = HERRAMIENTAS.get(nombre)?.[0];
+            const alcance = ops.alcance(nombre, ctx, config) || HERRAMIENTAS.get(nombre)?.[0];
             try {
                 await auditar({
                     herramienta: alcance ? nombre : null,
-                    resultado: politica.alcance(nombre) ? "iniciada" : "denegada",
+                    resultado: (ops.alcance(nombre, ctx, config) || politica.alcance(nombre)) ? "iniciada" : "denegada",
                 });
             } catch {
                 return rechazar(503, "auditoria_no_disponible");
@@ -134,9 +149,9 @@ function crearHandler({ config, registrar, claves = createRemoteJWKSet(new URL("
             if (alcance && autorizados.has(alcance) && !alcancesToken.has(alcance)) {
                 return rechazar(403, "insufficient_scope", desafío("insufficient_scope", alcance));
             }
-            if (!politica.alcance(nombre)) return rechazar(403, "herramienta_no_autorizada");
+            if (!politica.alcance(nombre) && !ops.alcance(nombre, ctx, config)) return rechazar(403, "herramienta_no_autorizada");
         }
-        return atenderMcp(crearServidor({ politica, actor }), req, res);
+        return atenderMcp(crearServidor({ politica, actor, registrarOperaciones: (server, db) => ops.registrarHerramientas(server, db, config, ctx, auditar) }), req, res);
     };
 }
 
