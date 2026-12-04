@@ -1,4 +1,6 @@
 {
-  "accion": "recibir",
-  "sha": "4cc992e22306c22c059b53536d1dc25bf91b4eb5"
+  "accion": "publicar",
+  "sha": "4cc992e22306c22c059b53536d1dc25bf91b4eb5",
+  "digest": "sha256:bfff097860080a54dae466ccff68a09a21ccfc41380a4f068de051daf4b7b883",
+  "archivo": "d827953d2cd57daa0c4bc113c551309300956b892075730fe3ef7b970852f6cf"
 }
