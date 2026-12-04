@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import sys
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -17,9 +18,19 @@ SLOTS = ("azul", "verde")
 REV = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION"
 
 
+class DeliveryCheckError(ValueError):
+    """A diagnostic from a fixed string in this script, safe for the Actions summary."""
+
+
+def report(message):
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as summary:
+            summary.write(message + "\n\n")
+
+
 def require(ok, message):
     if not ok:
-        raise ValueError(message)
+        raise DeliveryCheckError(message)
 
 
 def google(url, payload=None, method=None):
@@ -116,9 +127,11 @@ def main():
     with open(".github/lacteoca-mcp-release.json") as f:
         request = json.load(f)
     action = request["accion"]
+    report("Referencia privada verificada. Consultando Cloud Run.")
     service = google(API)
     active, targets = snapshot(service)
     require(active == request["actual"], "La revisión activa cambió")
+    report("Tráfico activo y límites verificados. Consultando la política del servicio.")
     policy = google(API + ":getIamPolicy")
     require(not any(m in ("allUsers", "allAuthenticatedUsers") for b in policy.get("bindings", []) for m in b["members"]), "Política de invocación inesperada")
     original_tags = tags(targets)
@@ -131,6 +144,7 @@ def main():
         slot = "verde" if slot == "azul" else "azul"
         target = SERVICE + "-c" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
         # Base new candidate on the live revision. The service template can belong to a rejected candidate.
+        report("Política del servicio verificada. Consultando la revisión activa.")
         live = google(BASE + f"/services/{SERVICE}/revisions/{active}")
         allowed = {"serviceAccount", "scaling", "containers", "volumes", "timeout", "maxInstanceRequestConcurrency",
                    "executionEnvironment", "vpcAccess", "sessionAffinity", "encryptionKey", "serviceMesh", "nodeSelector",
@@ -158,6 +172,7 @@ def main():
         template["revision"] = target
         template["scaling"] = {**template.get("scaling", {}), "minInstanceCount": 0, "maxInstanceCount": 3}
         tagged[slot] = target
+        report("Plantilla candidata preparada. Solicitando la revisión sin tráfico normal.")
         service = patch(service, {"template": template, "traffic": route(active, tagged)})
         expected_active = active
     else:
@@ -182,6 +197,7 @@ def main():
     current, effective = snapshot(service)
     require(current == expected_active and tags(effective) == tagged, "Las asignaciones finales difieren")
     if action == "candidata":
+        report("Cloud Run confirmó las asignaciones. Verificando imagen, etiqueta y OAuth.")
         try:
             require(image_for(target) == image, "Digest desplegado inesperado")
             uri = next(s["uri"] for s in service["trafficStatuses"] if s.get("tag") == slot)
@@ -194,8 +210,20 @@ def main():
             restored_active, restored_targets = snapshot(restored)
             require(restored_active == active and tags(restored_targets) == original_tags, "Verificar la retirada de la etiqueta")
             raise
-    print(f"Revisión verificada {target}, digest {request['digest']}, tráfico normal 100 % en {current}")
+    result = f"Revisión verificada {target}, digest {request['digest']}, tráfico normal 100 % en {current}"
+    report(result)
+    print(result)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except DeliveryCheckError as error:
+        report(f"Entrega detenida. {error}.")
+        sys.exit(1)
+    except HTTPError as error:
+        report(f"Entrega detenida. La API devolvió HTTP {error.code}.")
+        sys.exit(1)
+    except Exception:
+        report("Entrega detenida por un error de configuración o reconciliación. Consultar el último paso confirmado.")
+        raise
