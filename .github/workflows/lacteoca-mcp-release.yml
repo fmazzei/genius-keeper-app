@@ -203,7 +203,7 @@ jobs:
 
   candidata:
     needs: [solicitud, pruebas]
-    if: needs.solicitud.outputs.accion == 'candidata'
+    if: contains(fromJSON('["candidata","verificar"]'), needs.solicitud.outputs.accion)
     environment: lacteoca-mcp-deploy
     runs-on: ubuntu-latest
     timeout-minutes: 10

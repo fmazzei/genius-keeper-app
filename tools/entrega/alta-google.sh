@@ -86,10 +86,11 @@ bind_project mcp-chatgpt-build "$(role_id lacteocaReleaseProjectPolicy)"
 for account in mcp-chatgpt-deploy mcp-chatgpt-traffic; do
   bind_repo "$account" roles/artifactregistry.reader
   g run services add-iam-policy-binding "$repo" --region="$region" --member="$(member "$account")" --role="$(role_id lacteocaRunService)"
-  # Cloud Run revision resource names are children of the service.
-  g projects add-iam-policy-binding "$project" --member="$(member "$account")" --role="$(role_id lacteocaRunRevision)" \
-    --condition="expression=resource.name.startsWith('projects/$project/locations/$region/services/$repo/revisions/') || resource.name.startsWith('projects/$number/locations/$region/services/$repo/revisions/'),title=LacteocaRevision"
 done
+# Revision reads for deployment inherit the policy of this service.
+g run services add-iam-policy-binding "$repo" --region="$region" --member="$(member mcp-chatgpt-deploy)" --role="$(role_id lacteocaRunRevision)" --condition=None
+g projects add-iam-policy-binding "$project" --member="$(member mcp-chatgpt-traffic)" --role="$(role_id lacteocaRunRevision)" \
+  --condition="expression=resource.name.startsWith('projects/$project/locations/$region/services/$repo/revisions/') || resource.name.startsWith('projects/$number/locations/$region/services/$repo/revisions/'),title=LacteocaRevision"
 g iam service-accounts add-iam-policy-binding "$(sa mcp-chatgpt)" --member="$(member mcp-chatgpt-deploy)" --role=roles/iam.serviceAccountUser
 for pair in 'stage stage' 'publish build' 'deploy deploy' 'produccion traffic'; do
   read -r environment suffix <<< "$pair"

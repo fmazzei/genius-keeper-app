@@ -149,12 +149,17 @@ def main():
     template = service["template"]
     container = template["containers"][0]
     slot = next((s for s in SLOTS if tagged.get(s) == active), None)
-    if action == "candidata":
-        slot = "verde" if slot == "azul" else "azul"
-        target = SERVICE + "-c" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
+    if action in ("candidata", "verificar"):
         # Base new candidate on the live revision. The service template can belong to a rejected candidate.
         report("Política del servicio verificada. Consultando la revisión activa.")
         live = google(BASE + f"/services/{SERVICE}/revisions/{active}")
+        if action == "verificar":
+            require(revision_id(live.get("name", "")) == active, "La API devolvió una revisión inesperada")
+            image_for(active)
+            report("La identidad federada leyó la revisión activa por ambas API. Comprobación de solo lectura completada.")
+            return
+        slot = "verde" if slot == "azul" else "azul"
+        target = SERVICE + "-c" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
         allowed = {"serviceAccount", "scaling", "containers", "volumes", "timeout", "maxInstanceRequestConcurrency",
                    "executionEnvironment", "vpcAccess", "sessionAffinity", "encryptionKey", "serviceMesh", "nodeSelector",
                    "gpuZonalRedundancyDisabled", "encryptionKeyRevocationAction", "encryptionKeyShutdownDuration",

@@ -69,6 +69,18 @@ class Controles(unittest.TestCase):
             trafico.main()
         mutate.assert_not_called()
 
+    def test_verificacion_de_revision_es_solo_lectura(self):
+        from io import StringIO
+        active = "mcp-chatgpt-live"
+        revision_path = trafico.BASE + f"/services/{trafico.SERVICE}/revisions/{active}"
+        responses = [self.service, {"bindings": []}, {"name": revision_path}]
+        request = json.dumps({"accion": "verificar", "actual": active, "digest": "sha256:" + "b" * 64})
+        with patch("builtins.open", return_value=StringIO(request)), patch("trafico.google", side_effect=responses) as api, patch("trafico.image_for") as digest, patch("trafico.patch") as mutate:
+            trafico.main()
+        self.assertEqual(api.call_args.args, (revision_path,))
+        digest.assert_called_once_with(active)
+        mutate.assert_not_called()
+
     def test_fallo_de_sonda_retira_la_etiqueta_sin_cambiar_produccion(self):
         from io import StringIO
         sha, digest = "a"*40, "sha256:"+"b"*64

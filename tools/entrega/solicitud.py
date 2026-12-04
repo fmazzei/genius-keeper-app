@@ -8,6 +8,7 @@ def validate(request):
     actions = {
         "recibir": {"sha"}, "compilar": {"sha"}, "publicar": {"sha", "digest", "archivo"},
         "candidata": {"sha", "digest", "actual"},
+        "verificar": {"sha", "digest", "actual"},
         "promover": {"sha", "digest", "actual", "destino", "evidencia"},
         "restaurar": {"sha", "digest", "actual", "destino"},
     }
