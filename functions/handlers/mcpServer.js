@@ -308,6 +308,16 @@ function firma(datos) {
     return datos === null ? "inexistente" : crypto.createHash("sha256").update(s(datos)).digest("hex");
 }
 
+function copiaCambio({ lote, accion, ruta, motivo, antes }) {
+    return {
+        fecha: admin.firestore.FieldValue.serverTimestamp(),
+        lote, accion, ruta, motivo,
+        existiaAntes: antes !== null,
+        antes,
+        deshecho: false,
+    };
+}
+
 /**
  * Aplica operaciones {accion: crear|actualizar|reemplazar|borrar, ruta, datos}
  * en UNA transacción (todo o nada), con copia previa de cada documento.
@@ -348,13 +358,7 @@ async function aplicarOperaciones(operaciones, { motivo = null } = {}) {
             if (o.accion === "borrar") tx.delete(ref);
             else if (o.accion === "actualizar") tx.update(ref, datos);
             else tx.set(ref, datos);
-            tx.set(cambiosRefs[i], {
-                fecha: admin.firestore.FieldValue.serverTimestamp(),
-                lote, accion: o.accion, ruta: o.ruta, motivo,
-                existiaAntes: antes !== null,
-                antes,
-                deshecho: false,
-            });
+            tx.set(cambiosRefs[i], copiaCambio({ lote, accion: o.accion, ruta: o.ruta, motivo, antes }));
         });
     });
 
@@ -423,18 +427,37 @@ const FILTRO = z.object({
 });
 
 function crearServidor(contexto = {}) {
-    const h = (nombre, fn) => herramienta(nombre, fn, contexto);
+    const { politica } = contexto;
+    const h = (nombre, fn) => politica
+        ? (args) => politica.ejecutar(nombre, args, fn)
+        : herramienta(nombre, fn, contexto);
     const db = admin.firestore();
     const server = new McpServer({ name: "gk-kroma-firestore", version: "2.0.0" });
-    const lectura = (nombre, cfg, cb) =>
-        server.registerTool(nombre, { ...cfg, annotations: { readOnlyHint: true, openWorldHint: false } }, cb);
-    const escritura = (nombre, cfg, cb, destructiva = false) =>
-        server.registerTool(nombre, { ...cfg, annotations: { readOnlyHint: false, destructiveHint: destructiva, openWorldHint: false } }, cb);
+    const lectura = (nombre, cfg, cb) => {
+        const alcance = politica?.alcance(nombre);
+        if (politica && !alcance) return;
+        server.registerTool(nombre, {
+            ...cfg,
+            description: politica?.descripcion(nombre) || cfg.description,
+            ...(alcance && { _meta: { securitySchemes: [{ type: "oauth2", scopes: [alcance] }] } }),
+            annotations: { readOnlyHint: true, openWorldHint: false },
+        }, cb);
+    };
+    const escritura = (nombre, cfg, cb, destructiva = false) => {
+        const alcance = politica?.alcance(nombre);
+        if (politica && !alcance) return;
+        server.registerTool(nombre, {
+            ...cfg,
+            ...(alcance && { _meta: { securitySchemes: [{ type: "oauth2", scopes: [alcance] }] } }),
+            annotations: { readOnlyHint: false, destructiveHint: destructiva, idempotentHint: false, openWorldHint: false },
+        }, cb);
+    };
 
     lectura("listar_colecciones", {
         description: "Lista las colecciones raíz de Firestore (GK y Kroma comparten el proyecto). Con `rutaDocumento` lista las subcolecciones de ese documento.",
         inputSchema: { rutaDocumento: z.string().optional().describe("p. ej. users_metadata/abc123") },
     }, h("listar_colecciones", async ({ rutaDocumento }) => {
+        if (politica) return { salida: { colecciones: politica.colecciones() }, documentos: 0 };
         if (rutaDocumento && rutaSecreta(rutaDocumento)) throw new Error("Ruta no disponible.");
         const cols = rutaDocumento ? await db.doc(rutaDocumento).listCollections() : await db.listCollections();
         const lista = cols.map(c => ({ id: c.id, ruta: c.path, ...(COLECCIONES_SECRETAS.has(c.id) ? { nota: "secreta: no se lee" } : {}) }))
@@ -450,7 +473,8 @@ function crearServidor(contexto = {}) {
         },
     }, h("esquema_coleccion", async ({ coleccion, muestra = 20 }) => {
         if (rutaSecreta(coleccion)) throw new Error("Colección no disponible.");
-        const snap = await db.collection(coleccion).limit(muestra).get();
+        const base = db.collection(coleccion);
+        const snap = await (politica ? politica.consulta(base, coleccion) : base).limit(muestra).get();
         const campos = {};
         const redactados = new Set();
         const recorrer = (obj, prefijo) => {
@@ -467,7 +491,7 @@ function crearServidor(contexto = {}) {
                 if (tipoDe(v) === "mapa" && !PATRON_SENSIBLE.test(k)) recorrer(v, nombre);
             }
         };
-        snap.docs.forEach(d => recorrer(d.data(), ""));
+        snap.docs.forEach(d => recorrer(politica ? politica.datos(d, coleccion) : d.data(), ""));
         const salida = {
             coleccion, documentosLeidos: snap.size,
             campos: Object.fromEntries(Object.entries(campos).sort(([a], [b]) => a.localeCompare(b))
@@ -487,7 +511,7 @@ function crearServidor(contexto = {}) {
     }, h("contar", async ({ coleccion, filtros, grupo }) => {
         if (rutaSecreta(coleccion)) throw new Error("Colección no disponible.");
         const base = grupo ? db.collectionGroup(coleccion) : db.collection(coleccion);
-        const agg = await aplicarFiltros(base, filtros).count().get();
+        const agg = await aplicarFiltros(politica ? politica.consulta(base, coleccion, false) : base, filtros).count().get();
         return { salida: { coleccion, grupo: !!grupo, total: agg.data().count }, documentos: 0 };
     }));
 
@@ -504,17 +528,18 @@ function crearServidor(contexto = {}) {
         },
     }, h("consultar_coleccion", async ({ coleccion, filtros, ordenarPor, direccion = "asc", limite = 100, cursor, grupo }) => {
         if (rutaSecreta(coleccion)) throw new Error("Colección no disponible.");
-        let q = aplicarFiltros(grupo ? db.collectionGroup(coleccion) : db.collection(coleccion), filtros);
+        const base = grupo ? db.collectionGroup(coleccion) : db.collection(coleccion);
+        let q = aplicarFiltros(politica ? politica.consulta(base, coleccion) : base, filtros);
         if (ordenarPor) q = q.orderBy(ordenarPor, direccion);
         if (cursor) {
             const ruta = cursor.includes("/") ? cursor : `${coleccion}/${cursor}`;
-            const ult = await db.doc(ruta).get();
-            if (!ult.exists) throw new Error("El cursor no corresponde a un documento existente.");
+            const ult = politica ? await politica.leer(db, ruta) : await db.doc(ruta).get();
+            if (!ult?.exists) throw new Error("El cursor no corresponde a un documento existente.");
             q = q.startAfter(ult);
         }
         const snap = await q.limit(limite).get();
         const redactados = new Set();
-        let docs = snap.docs.filter(d => !rutaSecreta(d.ref.path)).map(d => docSalida(d, redactados));
+        let docs = snap.docs.filter(d => !rutaSecreta(d.ref.path)).map(d => politica ? { id: d.id, ruta: d.ref.path, datos: limpiar(politica.datos(d, coleccion)) } : docSalida(d, redactados));
         let truncado = false;
         const medir = () => Buffer.byteLength(JSON.stringify(docs));
         while (docs.length > 1 && medir() > TAM_MAX) { docs = docs.slice(0, Math.max(1, Math.floor(docs.length * 0.8))); truncado = true; }
@@ -534,8 +559,9 @@ function crearServidor(contexto = {}) {
         inputSchema: { ruta: z.string() },
     }, h("leer_documento", async ({ ruta }) => {
         if (rutaSecreta(ruta)) throw new Error("Documento no disponible.");
-        const snap = await db.doc(ruta).get();
-        if (!snap.exists) return { salida: { ruta, existe: false }, documentos: 0 };
+        const snap = politica ? await politica.leer(db, ruta) : await db.doc(ruta).get();
+        if (!snap?.exists) return { salida: { ruta, existe: false }, documentos: 0 };
+        if (politica) return { salida: { existe: true, id: snap.id, ruta, datos: limpiar(politica.datos(snap, ruta.split("/")[0])) }, documentos: 1 };
         const redactados = new Set();
         const salida = { existe: true, ...docSalida(snap, redactados), ...(redactados.size ? { redactados: [...redactados] } : {}) };
         let txt = JSON.stringify(salida);
@@ -595,7 +621,7 @@ function crearServidor(contexto = {}) {
             motivo: MOTIVO,
         },
     }, h("actualizar_documento", async ({ ruta, datos, modo = "combinar", motivo }) =>
-        resultado(await aplicarOperaciones([{ accion: modo === "reemplazar" ? "reemplazar" : "actualizar", ruta, datos }], { motivo }))));
+        resultado(await aplicarOperaciones([{ accion: modo === "reemplazar" ? "reemplazar" : "actualizar", ruta, datos }], { motivo }))), true);
 
     escritura("borrar_documento", {
         description: "Borra un documento (sus subcolecciones NO se borran). Antes guarda una copia exacta: se recupera con deshacer_cambio. Para datos de negocio, prefiere actualizar con active:false (regla del proyecto: soft-delete).",
@@ -622,7 +648,7 @@ function crearServidor(contexto = {}) {
     }, h("deshacer_cambio", async ({ cambioId, forzar = false }) => {
         const r = await deshacer(cambioId, forzar);
         return { salida: r, documentos: 1 };
-    }));
+    }), true);
 
     // ── Simulador de negocio (repo Masparrito/simulador) ──────────────────
     // Herramientas propias para que la página del simulador no necesite las
@@ -636,14 +662,18 @@ function crearServidor(contexto = {}) {
             caja: z.boolean().optional().describe("false = no consultar el saldo de bancos en Zoho"),
         },
     }, h("simulador_datos_reales", async (args) => {
-        const { datos, documentos } = await simulador.datosReales(args);
-        return { salida: datos, documentos };
+        const { datos, documentos } = await simulador.datosReales(args, { soloTotales: !!politica });
+        return { salida: politica ? politica.resumenSimulador(datos) : datos, documentos };
     }));
 
     lectura("simulador_escenarios", {
         description: "Lista el plan base y los escenarios guardados del Simulador de Negocio (sin el plan; para leerlo, simulador_escenario_leer).",
         inputSchema: { incluirArchivados: z.boolean().optional().default(false) },
-    }, h("simulador_escenarios", (args) => simulador.listarEscenarios(args)));
+    }, h("simulador_escenarios", async (args) => {
+        const resultado = await simulador.listarEscenarios(args, { soloLacteoca: !!politica });
+        if (politica) resultado.salida.escenarios = politica.resumenEscenarios(resultado.salida.escenarios);
+        return resultado;
+    }));
 
     lectura("simulador_escenario_leer", {
         description: "Lee un escenario del Simulador de Negocio con su plan (texto JSON en `datos`).",
@@ -662,13 +692,15 @@ function crearServidor(contexto = {}) {
             nota: z.string().optional(),
         },
     }, h("simulador_escenario_guardar", async (args) =>
-        resultado(await aplicarOperaciones([await simulador.operacionGuardar(args)], { motivo: `Simulador: guardar ${args.tipo || "escenario"} ${args.id}` }))));
+        resultado(await aplicarOperaciones([await simulador.operacionGuardar(args)], { motivo: `Simulador: guardar ${args.tipo || "escenario"} ${args.id}` }))), true);
 
     escritura("simulador_escenario_archivar", {
         description: "Da de baja un escenario del Simulador de Negocio (active:false; no se borra y se puede deshacer).",
         inputSchema: { id: z.string() },
     }, h("simulador_escenario_archivar", async (args) =>
-        resultado(await aplicarOperaciones([simulador.operacionArchivar(args)], { motivo: `Simulador: archivar ${args.id}` }))));
+        resultado(await aplicarOperaciones([simulador.operacionArchivar(args)], { motivo: `Simulador: archivar ${args.id}` }))), true);
+
+    contexto.registrarOperaciones?.(server, db);
 
     return server;
 }
@@ -688,23 +720,14 @@ exports.mcp = onRequest({
 }, async (req, res) => {
     const ruta = String(req.path || "/").replace(/\/+$/, "") || "/";
 
-    // Diagnóstico público (no exige clave y no revela nada usable): dice si la
-    // clave está configurada, una HUELLA de ella (8 caracteres de su SHA-256,
-    // irreversible) y los últimos rechazos con su motivo. Sirve para saber, desde
-    // el navegador, si la clave que se pegó en claude.ai es la que tiene el
-    // servidor, sin tener que mostrar ninguna de las dos.
+    // Diagnóstico administrativo. Una solicitud anónima no consulta Firestore.
     if (ruta === "/estado" && req.method === "GET") {
         const esperada = claveEsperada();
-        let rechazos = [];
-        try {
-            const snap = await admin.firestore().collection("mcp_rechazos").orderBy("fecha", "desc").limit(10).get();
-            rechazos = snap.docs.map(d => limpiar(d.data()));
-        } catch (e) { rechazos = [{ error: "no se pudieron leer" }]; }
-        res.status(200).json({
-            claveConfigurada: esperada.length >= 40,
-            huellaClaveServidor: esperada ? huella(esperada) : null,
-            ultimosRechazos: rechazos,
-        });
+        if (esperada.length < 40 || !claveValida(req.get("x-api-key"), esperada)) {
+            res.status(404).send("Not found");
+            return;
+        }
+        res.set("Cache-Control", "no-store").status(200).json({ claveConfigurada: true });
         return;
     }
     // Cualquier otra ruta (p. ej. /.well-known/oauth-*) no existe: 404 ANTES de
@@ -746,16 +769,23 @@ exports.mcp = onRequest({
     // (con su nombre); el resto de lo que llega sin clave, aquí.
     if (rechazo && !metodos.includes("tools/call")) await registrarRechazo(rechazo);
     const server = crearServidor({ via: autenticado ? "encabezado" : null, autenticado, rechazo });
+    await atenderMcp(server, req, res);
+});
+
+async function atenderMcp(server, req, res) {
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { transport.close(); server.close(); });
     try {
         await server.connect(transport);
         await transport.handleRequest(req, res, req.body);
-    } catch (e) {
-        console.error("MCP:", e);
+    } catch {
+        console.error("MCP: error de transporte");
         if (!res.headersSent) res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Error interno." }, id: null });
     }
-});
+}
+
+exports.atenderMcp = atenderMcp;
+exports.crearServidor = crearServidor;
 
 // Para pruebas locales.
 exports._internos = { huella, limpiar, rutaSecreta, PATRON_SENSIBLE, crearServidor, claveValida, firma, aplicarOperaciones, deshacer };

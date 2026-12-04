@@ -25,6 +25,18 @@ const COL_ESCENARIOS = "simulador_escenarios";
 const MAX_DATOS = 400 * 1024;
 const MAX_MESES = 36;
 
+// Campos que el motor compartido necesita para los totales, incluidas las
+// variantes históricas de fechas y rendimiento de los lotes de producción.
+const CAMPOS_TOTALES = {
+    facturas_vendedor: ["fecha", "fechaPago", "monto", "unidades", "estado", "ausenteEnZoho", "esReposicion"],
+    kroma_milk_reception: ["active", "fecha", "createdAt", "litros", "costoUsdLitro"],
+    kroma_production_logs: [
+        "active", "estado", "fechaInicio", "fechaCierre", "createdAt", "totalKgProducido",
+        "rendimientoLitrosPorKg", "rendimientoKg", "litrosIngresados", "litrosNetos", "bloquesSnapshot", "bloquesData",
+    ],
+    kroma_compras: ["active", "fecha", "createdAt", "costoTotal"],
+};
+
 const db = () => admin.firestore();
 const docs = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 /** Timestamp de Firestore → ISO (para la salida del conector). */
@@ -85,20 +97,28 @@ async function datosReales(args = {}, deps = {}) {
     const ahora = deps.ahora || new Date();
     const { desde, hasta } = periodo(args, ahora);
     const estados = { gk: { ok: true }, kroma: { ok: true }, zoho: { ok: true } };
-    const kroma = (col) => db().collection(col).where("empresaId", "==", EMPRESA).get().then(docs);
+    const soloTotales = deps.soloTotales === true;
+    const conCaja = !soloTotales && args.caja !== false;
+    const leerColeccion = (col, empresa) => {
+        const coleccion = db().collection(col);
+        const consulta = empresa ? coleccion.where("empresaId", "==", empresa) : coleccion;
+        return (soloTotales ? consulta.select(...CAMPOS_TOTALES[col]) : consulta).get().then(docs);
+    };
     const [facturas, porPagar, recepciones, producciones, compras, caja] = await Promise.all([
-        leer(estados, "gk", () => db().collection("facturas_vendedor").get().then(docs)),
-        leer(estados, "gk", () => db().collection("cuentas_por_pagar").get().then(docs)),
-        leer(estados, "kroma", () => kroma("kroma_milk_reception")),
-        leer(estados, "kroma", () => kroma("kroma_production_logs")),
-        leer(estados, "kroma", () => kroma("kroma_compras")),
-        args.caja === false ? null : leer(estados, "zoho", () => (deps.cajaZoho || cajaZoho)()),
+        leer(estados, "gk", () => leerColeccion("facturas_vendedor")),
+        soloTotales ? null : leer(estados, "gk", () => leerColeccion("cuentas_por_pagar")),
+        leer(estados, "kroma", () => leerColeccion("kroma_milk_reception", EMPRESA)),
+        leer(estados, "kroma", () => leerColeccion("kroma_production_logs", EMPRESA)),
+        leer(estados, "kroma", () => leerColeccion("kroma_compras", EMPRESA)),
+        conCaja ? leer(estados, "zoho", () => (deps.cajaZoho || cajaZoho)()) : null,
     ]);
-    if (args.caja === false) estados.zoho = { ok: true, note: "No se pidió el saldo de bancos." };
-    // La última conciliación con Zoho dice qué tan frescas son las facturas.
-    const cfg = await leer(estados, "gk", () => db().doc("settings/appConfig").get().then((s) => s.data() || {}));
-    const ultima = cfg?.zohoAutoUltima;
-    if (estados.gk.ok && ultima) estados.gk.asOf = (ultima.toDate ? ultima.toDate() : new Date(ultima)).toISOString();
+    if (!conCaja) estados.zoho = { ok: true, note: "No se pidió el saldo de bancos." };
+    if (!soloTotales) {
+        // La última conciliación con Zoho dice qué tan frescas son las facturas.
+        const cfg = await leer(estados, "gk", () => db().doc("settings/appConfig").get().then((s) => s.data() || {}));
+        const ultima = cfg?.zohoAutoUltima;
+        if (estados.gk.ok && ultima) estados.gk.asOf = (ultima.toDate ? ultima.toDate() : new Date(ultima)).toISOString();
+    }
 
     const datos = armarDatosReales(
         { facturas: facturas || [], porPagar: porPagar || [], recepciones: recepciones || [], producciones: producciones || [], compras, caja, estados },
@@ -113,8 +133,11 @@ async function datosReales(args = {}, deps = {}) {
 const ID_VALIDO = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** Lista sin el plan (liviana): id, nombre, tipo, base, fechas y nota. */
-async function listarEscenarios({ incluirArchivados = false } = {}) {
-    const snap = await db().collection(COL_ESCENARIOS).get();
+async function listarEscenarios({ incluirArchivados = false } = {}, { soloLacteoca = false } = {}) {
+    const coleccion = db().collection(COL_ESCENARIOS);
+    const snap = await (soloLacteoca
+        ? coleccion.where("empresaId", "==", EMPRESA).select("tipo", "active")
+        : coleccion).get();
     const lista = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((e) => incluirArchivados || e.active !== false)

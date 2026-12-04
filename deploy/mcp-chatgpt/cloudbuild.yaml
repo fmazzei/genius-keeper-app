@@ -1,0 +1,27 @@
+# Copiar este archivo en el editor Inline de un trigger de invocación manual.
+# El valor _EXPECTED_COMMIT debe ser el SHA de 40 caracteres que aprobó el propietario.
+steps:
+  - id: verificar-y-compilar
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    env:
+      - BUILD_COMMIT=$COMMIT_SHA
+      - EXPECTED_COMMIT=${_EXPECTED_COMMIT}
+      - IMAGE=us-central1-docker.pkg.dev/$PROJECT_ID/mcp-chatgpt/server:$COMMIT_SHA
+    args:
+      - -ec
+      - |
+        if [[ ! "$$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ || "$$BUILD_COMMIT" != "$$EXPECTED_COMMIT" ]]; then
+          echo 'La revisión de origen no coincide con el SHA completo aprobado.'
+          exit 1
+        fi
+        docker build --platform=linux/amd64 --label "org.opencontainers.image.revision=$$BUILD_COMMIT" \
+          --file deploy/mcp-chatgpt/Dockerfile --tag "$$IMAGE" .
+
+images:
+  - us-central1-docker.pkg.dev/$PROJECT_ID/mcp-chatgpt/server:$COMMIT_SHA
+substitutions:
+  _EXPECTED_COMMIT: 'SIN_APROBACION'
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 900s

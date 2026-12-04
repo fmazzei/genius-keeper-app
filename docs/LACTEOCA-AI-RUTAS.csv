@@ -1,0 +1,107 @@
+ruta_coleccion,lectura_piloto,familia,read_propuesto,create_propuesto,update_propuesto,delete_inicial,triggers_detectados,fuentes
+agendas,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Write,firestore.rules:407 | functions/handlers/triggers.js:80 | src/hooks/useAgenda.ts:30
+agendas/{reporterId}/weekly_agendas,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:409
+ajustes_pendientes,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:175
+ajustes_solicitudes,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Create,firestore.rules:628 | functions/handlers/triggers.js:484 | src/Pages/AlmacenComercialPage.jsx:178
+alertas_anaquel,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:494 | src/Components/AlertaAnaquelBajo.jsx:38
+almacenes_comerciales,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:586 | src/Pages/AlmacenComercialPage.jsx:165
+clientes_zoho,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:225 | src/Components/DossierComercialDoc.jsx:115
+comisiones_cerradas,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:246 | src/Pages/AdminPanel.jsx:2898
+comisiones_mensuales,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:202 | src/Pages/VendedorLayout.jsx:999
+comisiones_periodos,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:210
+competitors,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:327 | src/Components/EditReportForm.jsx:26
+correos_liberados,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:387
+cuentas_por_pagar,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:457
+delegated_tasks,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Create,firestore.rules:163 | functions/handlers/triggers.js:311 | src/hooks/useDelegatedTasks.jsx:39
+delegation_invites,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:170 | src/Components/RouteInviteModal.tsx:56
+delegation_requests,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:450
+depots,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:333 | src/Pages/AdminPanel.jsx:326
+depots/{depotId}/stock,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:336
+despachos,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:570 | src/Pages/PedidoForm.jsx:134
+devoluciones,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:157 | src/Components/DevolucionSheet.jsx:109
+dispositivos,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:527 | src/utils/latidoDispositivo.js:34
+errores_app,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:533 | src/utils/registroErrores.js:25
+facturas_bloqueadas,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:239
+facturas_emitidas_gk,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:478
+facturas_vendedor,Proyección,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:195 | src/Components/DossierComercialDoc.jsx:114
+fusiones_pdv,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:398
+fusiones_pdv/{id}/docs,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:401
+gestiones_venta,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:361 | src/Components/GestionVentaView.jsx:104
+gk_comandos,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,Create,firestore.rules:770 | functions/handlers/zohoReconcile.js:308
+inventario_comercial,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Write,firestore.rules:591 | functions/handlers/inventarioPerpetuo.js:45 | functions/handlers/inventarioPerpetuo.js:805 | src/Kroma/pages/admin/CavaRotacionPage.jsx:782
+inventario_movimientos,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:607 | src/Components/LoteTrazabilidadModal.jsx:92
+kroma_alerts,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:806 | kroma-standalone/src/Kroma/pages/operator/DailyProductionPage.jsx:2396 | src/Kroma/Components/AvisosKroma.jsx:31
+kroma_almacenes_destino,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,kroma-standalone/src/Kroma/pages/operator/DespachoPage.jsx:616
+kroma_compras,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:791 | src/Kroma/pages/operator/MaterialsInventoryPage.jsx:952
+kroma_config,,Configuración o identidad mixta,Proyección específica,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:846 | kroma-standalone/src/Kroma/pages/operator/MilkInventoryPage.jsx:558 | src/Kroma/pages/operator/MilkInventoryPage.jsx:523
+kroma_despachos,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,"Create,Update",firestore.rules:827 | functions/handlers/inventarioPerpetuo.js:866 | functions/handlers/triggers.js:437 | functions/handlers/triggers.js:501 | kroma-standalone/src/Kroma/pages/admin/CavaRotacionPage.jsx:792 | src/Components/LoteTrazabilidadModal.jsx:118
+kroma_edit_requests,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:837 | kroma-standalone/src/Kroma/pages/admin/WarehousesPage.jsx:995 | src/Kroma/pages/admin/WarehousesPage.jsx:1043
+kroma_empresa_pins,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:646
+kroma_empresas,,Configuración o identidad mixta,Proyección específica,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:639 | src/Kroma/KromaUserSelect.jsx:312
+kroma_fichas,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:697 | kroma-standalone/src/Kroma/pages/OperatorPages.jsx:52 | src/Kroma/pages/operator/DailyProductionPage.jsx:2469
+kroma_fixed_costs,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:661 | kroma-standalone/src/Kroma/pages/admin/CostosFijosPage.jsx:259 | src/Kroma/pages/admin/CostosFijosPage.jsx:263
+kroma_inv_comandos,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,Create,firestore.rules:774 | functions/handlers/inventarioPerpetuo.js:815
+kroma_inv_config,,Configuración o identidad mixta,Proyección específica,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:757 | src/Kroma/configCostos.js:16
+kroma_inv_costos_lote,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:736 | functions/handlers/inventarioPerpetuo.js:48
+kroma_inv_facturas,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:778 | functions/handlers/inventarioFacturas.js:20 | src/Kroma/pages/admin/InventarioValoradoPage.jsx:1035
+kroma_inv_leche,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:783
+kroma_inv_leche_corridas,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:787 | functions/handlers/lecheFacturas.js:35
+kroma_inv_libro,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:732 | functions/handlers/inventarioFacturas.js:19 | functions/handlers/inventarioPerpetuo.js:46 | src/Kroma/pages/admin/InventarioValoradoPage.jsx:489
+kroma_inv_mano_obra,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:745
+kroma_inv_reportes,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:753 | functions/handlers/inventarioPerpetuo.js:47 | functions/handlers/inventarioZoho.js:38 | src/Kroma/pages/admin/InventarioValoradoPage.jsx:290
+kroma_inv_zoho,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:762 | functions/handlers/asientoMensual.js:36 | functions/handlers/inventarioZoho.js:37
+kroma_inventario_destino,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,kroma-standalone/src/Kroma/pages/admin/CavaRotacionPage.jsx:768
+kroma_inventory_materials,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Write,firestore.rules:716 | functions/handlers/inventarioMateriales.js:23 | functions/handlers/inventarioMateriales.js:72 | kroma-standalone/src/Kroma/pages/ManagerPages.jsx:219 | src/Kroma/pages/admin/WarehousesPage.jsx:1756
+kroma_inventory_pt,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Write,firestore.rules:812 | functions/handlers/inventarioPerpetuo.js:44 | functions/handlers/inventarioPerpetuo.js:802 | kroma-standalone/src/Kroma/pages/AdminPages.jsx:70 | src/Components/LoteTrazabilidadModal.jsx:159
+kroma_mat_libro,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:741 | functions/handlers/inventarioMateriales.js:24 | src/Kroma/pages/admin/InventarioValoradoPage.jsx:774
+kroma_mat_saldos,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:749 | functions/handlers/inventarioMateriales.js:25
+kroma_materials,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:684 | kroma-standalone/src/Kroma/pages/AdminPages.jsx:69 | src/Kroma/pages/admin/InventarioValoradoPage.jsx:113
+kroma_milk_reception,Proyección,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:708 | kroma-standalone/src/Kroma/pages/ManagerPages.jsx:221 | src/Kroma/configCostos.js:28
+kroma_notifications,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:823 | kroma-standalone/src/Kroma/KromaShell.jsx:127 | src/Kroma/KromaShell.jsx:151
+kroma_pin_intentos,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:650
+kroma_processes,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:693 | kroma-standalone/src/Kroma/pages/operator/ProcessBuilderPage.jsx:1521
+kroma_production_logs,Proyección,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Write,firestore.rules:701 | functions/handlers/inventarioMateriales.js:178 | functions/handlers/inventarioPerpetuo.js:882 | kroma-standalone/src/Kroma/KromaShell.jsx:157 | src/Components/LoteTrazabilidadModal.jsx:160
+kroma_products,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:669 | kroma-standalone/src/Kroma/pages/ManagerPages.jsx:224 | src/Kroma/pages/admin/CavaRotacionPage.jsx:780
+kroma_recipes,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:689 | kroma-standalone/src/Kroma/pages/operator/RecipeBuilderPage.jsx:176
+kroma_scheduled_notifs,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,functions/handlers/kromaNotifications.js:25 | kroma-standalone/src/Kroma/utils/kromaFCM.js:44 | src/Kroma/utils/kromaFCM.js:42
+kroma_settings,,Configuración o identidad mixta,Proyección específica,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:654 | kroma-standalone/src/Kroma/pages/admin/CavaRotacionPage.jsx:767 | src/Kroma/pages/admin/CavaRotacionPage.jsx:781
+kroma_suppliers,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:677 | kroma-standalone/src/Kroma/pages/AdminPages.jsx:68 | src/Kroma/pages/admin/MaterialsMasterPage.jsx:577
+kroma_users,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:665 | kroma-standalone/src/Kroma/KromaUserSelect.jsx:270 | src/Kroma/KromaContext.jsx:49
+kroma_ventas_planta,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:799 | src/Kroma/pages/operator/VentasPlanta.jsx:296
+kroma_warehouse_movements,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:818 | kroma-standalone/src/Kroma/pages/admin/WarehousesPage.jsx:1581 | src/Components/LoteTrazabilidadModal.jsx:161
+kroma_warehouses,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:673 | kroma-standalone/src/Kroma/pages/AdminPages.jsx:67 | src/Kroma/eliminarProduccion.js:90
+liquidacion_comprobantes,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:308 | src/Pages/AdminPanel.jsx:2947
+liquidaciones,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:263 | src/Pages/AdminPanel.jsx:2894
+liquidaciones_correcciones,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:288 | src/Pages/AdminPanel.jsx:2914
+login_index,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:125 | src/Pages/AdminPanel.jsx:54
+mcp_auditoria,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,functions/handlers/mcpServer.js:143
+mcp_cambios,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,functions/handlers/mcpServer.js:332
+mcp_rechazos,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,functions/handlers/mcpServer.js:161
+movimientos_inventario,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:346
+notifications,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:540 | src/Pages/NotificacionesMerchandiser.jsx:16
+pagos_registrados,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:183 | src/Pages/VendedorLayout.jsx:1002
+pdv_assignments,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:414
+pedidos,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Create,firestore.rules:550 | functions/handlers/triggers.js:338 | src/Pages/PedidosHistorial.jsx:26
+pedidos_mercaderista,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:556 | src/Pages/MisPedidosView.jsx:50
+pickings,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:621 | src/Components/LoteTrazabilidadModal.jsx:256
+planes_venta,,Maestro,Proyección por ámbito,Validar alta y recuperación,Validar parche y versión,Bloqueado,,firestore.rules:372 | src/Components/GestionVentaView.jsx:218
+pos,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:314 | src/Components/CarteraManager.jsx:42
+recepciones_frimaca,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:614 | src/Components/LoteTrazabilidadModal.jsx:117
+reporters,,Configuración o identidad mixta,Proyección específica,Bloqueada,Bloqueada,Bloqueado,Delete,firestore.rules:134 | functions/handlers/triggers.js:160 | src/Components/PickingSheet.jsx:93
+settings,,Configuración o identidad mixta,Proyección específica,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:462 | src/Components/AlertaAnaquelConfig.jsx:25
+simulador_escenarios,Resumen de escenarios,Escenario,Proyección por empresa,Contrato de escenario,Contrato de escenario,Bloqueado,,functions/handlers/simulador.js:23
+transfers,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,"Create,Update",firestore.rules:351 | functions/handlers/triggers.js:316 | functions/handlers/triggers.js:623 | src/Components/IncomingTransfer.jsx:29
+traspasos_cartera,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:393
+users_metadata,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:97 | src/Components/CentroNotificacionesConfig.jsx:52
+users_metadata/{userId}/authenticators,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:117
+users_metadata/{userId}/tokens,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:120
+vendedor_alertas,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,Create,firestore.rules:438 | functions/handlers/triggers.js:531 | src/Pages/TomarPedidoForm.jsx:155
+vendor_clients,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,"Create,Write",firestore.rules:419 | functions/handlers/triggers.js:552 | functions/handlers/triggers.js:592 | src/Components/CarteraManager.jsx:43
+ventas_pendientes,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:342 | src/hooks/usePendingSales.js:35
+vigilancia_avisos,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:506 | src/hooks/useAvisosVigilante.js:18
+vigilancia_bitacora,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:517
+vigilancia_preferencias,,Configuración o identidad mixta,Proyección específica,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:522 | src/Components/ActivarAvisos.jsx:33
+visit_reports,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,"Create,Delete",firestore.rules:139 | functions/handlers/triggers.js:229 | functions/handlers/triggers.js:323 | functions/handlers/triggers.js:329 | src/Components/DevolucionSheet.jsx:134
+zoho_customer_map,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:217 | src/Pages/AdminPanel.jsx:2216
+zoho_items,,Proceso de negocio,Proyección por ámbito,Solo por proceso validado,Solo por proceso validado,Bloqueado,,firestore.rules:473 | src/Components/NuevaFacturaSheet.jsx:59
+zoho_secure,,Sistema,Excluida,Bloqueada,Bloqueada,Bloqueado,,firestore.rules:483
