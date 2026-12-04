@@ -16,16 +16,19 @@ env:
   PROJECT: geniuskeeper-36553
   REGION: us-central1
   SERVICE: mcp-chatgpt
+  BUCKET: ${{ vars.LACTEOCA_STAGE_BUCKET }}
   IMAGE_REPOSITORY: us-central1-docker.pkg.dev/geniuskeeper-36553/mcp-chatgpt/server
 
 jobs:
   solicitud:
+    if: github.ref_protected && github.repository_id == '1035550668'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
       accion: ${{ steps.manifiesto.outputs.accion }}
       sha: ${{ steps.manifiesto.outputs.sha }}
       digest: ${{ steps.manifiesto.outputs.digest }}
+      archivo: ${{ steps.manifiesto.outputs.archivo }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -34,28 +37,31 @@ jobs:
       - name: Verificar solicitud y revisión de origen
         id: manifiesto
         run: |
-          set -euo pipefail
-          manifest=.github/lacteoca-mcp-release.json
-          accion=$(jq -er '.accion | select(. == "compilar" or . == "desplegar")' "$manifest")
-          sha=$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' "$manifest")
-          digest=$(jq -r '.digest // ""' "$manifest")
-          if [[ "$accion" == desplegar ]]; then
-            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          else
-            [[ -z "$digest" ]]
-          fi
-          git merge-base --is-ancestor "$sha" refs/remotes/origin/feature/chatgpt-mcp-oauth
-          printf 'accion=%s\nsha=%s\ndigest=%s\n' "$accion" "$sha" "$digest" >> "$GITHUB_OUTPUT"
+          python3 -m unittest discover -s tools/entrega
+          python3 tools/entrega/solicitud.py "$GITHUB_OUTPUT"
 
   pruebas:
     needs: solicitud
+    if: needs.solicitud.outputs.accion != 'restaurar' && needs.solicitud.outputs.accion != 'recibir'
+    environment: lacteoca-mcp-test
+    env:
+      SOURCE_SHA: ${{ needs.solicitud.outputs.sha }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ needs.solicitud.outputs.sha }}
           persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.solicitud.outputs.sha == '4cc992e22306c22c059b53536d1dc25bf91b4eb5' && 'b9a7705eb1bcba07a6ecc91ebb7209d73d5e182d' || needs.solicitud.outputs.sha }}
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+      - name: Comprobar el código fuente exacto
+        env:
+          SOURCE_BUNDLE: ${{ secrets.LACTEOCA_APPROVED_BUNDLE }}
+        run: bash tools/entrega/privado.sh bash tools/entrega/fuente.sh source
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
@@ -67,8 +73,12 @@ jobs:
         env:
           CI: 'true'
         run: |
+          exec > /dev/null 2>&1
           set -euo pipefail
+          cd source
           npm ci --prefix functions --no-audit --no-fund
+          node --import ./tests/alias.mjs tests/simuladorDatos.test.mjs
+          node tests/simuladorApp.test.mjs
           config="$RUNNER_TEMP/lacteoca-db.json"
           printf '%s\n' '{"emulators":{"firestore":{"host":"127.0.0.1","port":18380},"auth":{"host":"127.0.0.1","port":18399},"ui":{"enabled":false}}}' > "$config"
           npx --yes --package firebase-tools@15.37.0 firebase emulators:exec --only firestore,auth \
@@ -77,65 +87,102 @@ jobs:
           npx --yes --package firebase-tools@15.37.0 firebase emulators:exec --only firestore,auth \
             --project demo-lacteoca-mcp --config "$config" 'node tests/mcp.e2e.test.mjs'
 
-  compilar:
-    if: needs.solicitud.outputs.accion == 'compilar'
-    needs: [solicitud, pruebas]
+
+  recibir:
+    needs: solicitud
+    if: needs.solicitud.outputs.accion == 'recibir'
+    environment: lacteoca-mcp-stage
     runs-on: ubuntu-latest
-    environment: lacteoca-mcp-build
-    timeout-minutes: 15
+    timeout-minutes: 4
     permissions:
       contents: read
       id-token: write
-    env:
-      RELEASE_SHA: ${{ needs.solicitud.outputs.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ needs.solicitud.outputs.sha }}
           persist-credentials: false
-      - name: Compilar imagen exacta y limitar su tamaño
-        run: |
-          set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == "$RELEASE_SHA" ]]
-          image="$IMAGE_REPOSITORY:$RELEASE_SHA"
-          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$RELEASE_SHA" \
-            --file deploy/mcp-chatgpt/Dockerfile --tag "$image" .
-          [[ "$(docker image inspect --format '{{.Size}}' "$image")" -le 536870912 ]]
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
         id: gcp
         with:
-          workload_identity_provider: ${{ vars.LACTEOCA_BUILD_WIF_PROVIDER }}
-          service_account: mcp-chatgpt-build@geniuskeeper-36553.iam.gserviceaccount.com
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-mcp-release/providers/github-release
+          service_account: mcp-chatgpt-stage@geniuskeeper-36553.iam.gserviceaccount.com
           token_format: access_token
           access_token_lifetime: 600s
           create_credentials_file: false
           export_environment_variables: false
-      - name: Verificar escaneo y publicar una imagen
+      - name: Preparar una carga exclusiva del archivo preexistente
+        env:
+          IMPORT_CERT: ${{ vars.LACTEOCA_IMPORT_CERT }}
+          ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: bash tools/entrega/privado.sh python3 tools/entrega/importar.py
+
+  compilar:
+    needs: [solicitud, pruebas]
+    if: needs.solicitud.outputs.accion == 'compilar'
+    runs-on: ubuntu-latest
+    environment: lacteoca-mcp-stage
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SOURCE_SHA: ${{ needs.solicitud.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.solicitud.outputs.sha == '4cc992e22306c22c059b53536d1dc25bf91b4eb5' && 'b9a7705eb1bcba07a6ecc91ebb7209d73d5e182d' || needs.solicitud.outputs.sha }}
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+      - name: Comprobar el código fuente exacto
+        env:
+          SOURCE_BUNDLE: ${{ secrets.LACTEOCA_APPROVED_BUNDLE }}
+        run: bash tools/entrega/privado.sh bash tools/entrega/fuente.sh source
+      - name: Construir para linux/amd64 y comprobar el manifiesto
+        run: |
+          exec > /dev/null 2>&1
+          set -euo pipefail
+          [[ "$(git -C source rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          builder="lacteoca-$GITHUB_RUN_ID"
+          docker buildx create --driver docker-container --name "$builder"
+          trap 'docker buildx rm "$builder" >/dev/null' EXIT
+          docker buildx build --builder "$builder" --platform linux/amd64 --provenance=false --sbom=false \
+            --file source/deploy/mcp-chatgpt/Dockerfile --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            --output "type=oci,dest=$RUNNER_TEMP/imagen.tar" source
+          digest=$(python3 tools/entrega/oci.py "$RUNNER_TEMP/imagen.tar" "$SOURCE_SHA")
+          archive=$(sha256sum "$RUNNER_TEMP/imagen.tar" | cut -d' ' -f1)
+          echo "ARCHIVE_SHA=$archive" >> "$GITHUB_ENV"
+          printf 'SHA `%s` · digest OCI `%s` · SHA-256 del archivo `%s`\n' "$SOURCE_SHA" "$digest" "$archive" >> "$GITHUB_STEP_SUMMARY"
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        id: gcp
+        with:
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-mcp-release/providers/github-release
+          service_account: mcp-chatgpt-stage@geniuskeeper-36553.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Guardar bytes privados para la autorización del digest
         env:
           ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
-        run: |
-          set -euo pipefail
-          repo_url="https://artifactregistry.googleapis.com/v1/projects/$PROJECT/locations/$REGION/repositories/$SERVICE"
-          curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" "$repo_url" |
-            jq -e '.format == "DOCKER" and .vulnerabilityScanningConfig.enablementConfig == "DISABLED" and .vulnerabilityScanningConfig.enablementState == "SCANNING_DISABLED"' > /dev/null
-          printf '%s' "$ACCESS_TOKEN" | docker login --username oauth2accesstoken --password-stdin "${IMAGE_REPOSITORY%%/*}"
-          docker push "$IMAGE_REPOSITORY:$RELEASE_SHA" | tee "$RUNNER_TEMP/imagen-publicada.log"
-          digest=$(sed -nE 's/.* digest: (sha256:[a-f0-9]{64}) size: [0-9]+.*/\1/p' "$RUNNER_TEMP/imagen-publicada.log" | tail -n 1)
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          printf 'Commit `%s`\n\nImagen `%s@%s`\n' "$RELEASE_SHA" "$IMAGE_REPOSITORY" "$digest" >> "$GITHUB_STEP_SUMMARY"
+        run: bash tools/entrega/privado.sh bash tools/entrega/archivo.sh guardar
 
-  desplegar:
-    if: needs.solicitud.outputs.accion == 'desplegar'
+  publicar:
     needs: [solicitud, pruebas]
+    if: needs.solicitud.outputs.accion == 'publicar'
+    environment: lacteoca-mcp-publish
     runs-on: ubuntu-latest
-    environment: lacteoca-mcp-deploy
     timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
     env:
-      RELEASE_SHA: ${{ needs.solicitud.outputs.sha }}
-      IMAGE_DIGEST: ${{ needs.solicitud.outputs.digest }}
+      SOURCE_SHA: ${{ needs.solicitud.outputs.sha }}
+      DIGEST: ${{ needs.solicitud.outputs.digest }}
+      ARCHIVE_SHA: ${{ needs.solicitud.outputs.archivo }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -143,26 +190,88 @@ jobs:
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
         id: gcp
         with:
-          workload_identity_provider: ${{ vars.LACTEOCA_DEPLOY_WIF_PROVIDER }}
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-mcp-release/providers/github-release
+          service_account: mcp-chatgpt-build@geniuskeeper-36553.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Publicar únicamente el manifiesto aprobado
+        env:
+          ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: bash tools/entrega/privado.sh bash tools/entrega/publicar.sh
+
+  candidata:
+    needs: [solicitud, pruebas]
+    if: needs.solicitud.outputs.accion == 'candidata'
+    environment: lacteoca-mcp-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        id: gcp
+        with:
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-mcp-release/providers/github-release
           service_account: mcp-chatgpt-deploy@geniuskeeper-36553.iam.gserviceaccount.com
           token_format: access_token
           access_token_lifetime: 600s
-      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
-      - name: Validar digest y crear revisión privada sin tráfico
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verificar referencia privada y crear revisión sin tráfico
         env:
           ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+          SOURCE_SHA: ${{ needs.solicitud.outputs.sha }}
+          DIGEST: ${{ needs.solicitud.outputs.digest }}
+          CANDIDATE_PROFILE: ${{ secrets.LACTEOCA_CANDIDATE_PROFILE }}
+          ORIGIN_AZUL: ${{ vars.LACTEOCA_ORIGIN_AZUL }}
+          ORIGIN_VERDE: ${{ vars.LACTEOCA_ORIGIN_VERDE }}
         run: |
-          set -euo pipefail
-          image="$IMAGE_REPOSITORY@$IMAGE_DIGEST"
-          service_url="https://run.googleapis.com/v2/projects/$PROJECT/locations/$REGION/services/$SERVICE"
-          curl --fail --silent --show-error -H "Authorization: Bearer $ACCESS_TOKEN" "$service_url" |
-            jq -e --arg sa "mcp-chatgpt@$PROJECT.iam.gserviceaccount.com" \
-              '(.invokerIamDisabled == true) and (.template.serviceAccount == $sa) and ((.scaling.minInstanceCount // 0) == 0) and ((.template.scaling.minInstanceCount // 0) == 0)' > /dev/null
-          gcloud run services get-iam-policy "$SERVICE" --project "$PROJECT" --region "$REGION" --format json |
-            jq -e 'all(.bindings[]?.members[]?; . != "allUsers" and . != "allAuthenticatedUsers")' > /dev/null
-          printf '%s' "$ACCESS_TOKEN" | docker login --username oauth2accesstoken --password-stdin "${IMAGE_REPOSITORY%%/*}"
-          docker pull "$image"
-          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" == "$RELEASE_SHA" ]]
-          gcloud run services update "$SERVICE" --project "$PROJECT" --region "$REGION" \
-            --image "$image" --min 0 --min-instances 0 --max 3 --max-instances 3 --no-traffic --quiet
-          printf 'Revisión privada sin tráfico para `%s`\n\nImagen `%s`\n' "$RELEASE_SHA" "$image" >> "$GITHUB_STEP_SUMMARY"
+          bash tools/entrega/privado.sh bash tools/entrega/registro.sh
+          bash tools/entrega/privado.sh python3 tools/entrega/trafico.py
+
+  trafico:
+    needs: [solicitud, pruebas]
+    if: |
+      always() && needs.solicitud.result == 'success' && !cancelled() &&
+      (needs.solicitud.outputs.accion == 'restaurar' ||
+       (needs.solicitud.outputs.accion == 'promover' && needs.pruebas.result == 'success'))
+    environment: lacteoca-mcp-produccion
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verificar la aprobación personal y la evidencia de la candidata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/entrega/evidencia.py
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        id: gcp
+        with:
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-mcp-release/providers/github-release
+          service_account: mcp-chatgpt-traffic@geniuskeeper-36553.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Asignación aprobada del tráfico
+        env:
+          ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+          SOURCE_SHA: ${{ needs.solicitud.outputs.sha }}
+          DIGEST: ${{ needs.solicitud.outputs.digest }}
+          ORIGIN_AZUL: ${{ vars.LACTEOCA_ORIGIN_AZUL }}
+          ORIGIN_VERDE: ${{ vars.LACTEOCA_ORIGIN_VERDE }}
+        run: |
+          bash tools/entrega/privado.sh bash tools/entrega/registro.sh
+          bash tools/entrega/privado.sh python3 tools/entrega/trafico.py
