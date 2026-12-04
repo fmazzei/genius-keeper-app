@@ -31,6 +31,17 @@ class Controles(unittest.TestCase):
         with self.assertRaises(ValueError):
             trafico.snapshot(self.service)
 
+    def test_maximo_definido_en_el_servicio_y_trafico_latest(self):
+        self.service["scaling"] = self.service["template"].pop("scaling")
+        self.service["trafficStatuses"][0] = {
+            "type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", "percent": 100,
+        }
+        self.service["latestReadyRevision"] = "mcp-chatgpt-live"
+        self.assertEqual(trafico.snapshot(self.service)[0], "mcp-chatgpt-live")
+        self.service["scaling"]["maxInstanceCount"] = 0
+        with self.assertRaisesRegex(ValueError, "Máximo efectivo"):
+            trafico.snapshot(self.service)
+
     def test_identidad_o_minimo(self):
         for k, value in [("serviceAccount","unexpected"), ("scaling", {"minInstanceCount":1, "maxInstanceCount":3})]:
             with self.subTest(k=k), self.assertRaises(ValueError):

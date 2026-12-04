@@ -24,7 +24,8 @@ class DeliveryCheckError(ValueError):
 
 
 def report(message):
-    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if __name__ == "__main__" and path:
         with Path(path).open("a", encoding="utf-8") as summary:
             summary.write(message + "\n\n")
 
@@ -46,16 +47,23 @@ def revision_id(value):
 
 
 def snapshot(service):
-    require(not service.get("reconciling") and service["terminalCondition"]["state"] == "CONDITION_SUCCEEDED", "Servicio sin reconciliar")
-    require(service.get("invokerIamDisabled") is True and service["template"]["serviceAccount"] == SA, "Identidad o invocación inesperada")
-    require(len(service["template"]["containers"]) == 1, "Plantilla inesperada")
-    for settings in (service.get("scaling", {}), service["template"].get("scaling", {})):
+    require(not service.get("reconciling") and service.get("terminalCondition", {}).get("state") == "CONDITION_SUCCEEDED", "Servicio sin reconciliar")
+    template = service.get("template", {})
+    require(service.get("invokerIamDisabled") is True and template.get("serviceAccount") == SA, "Identidad o invocación inesperada")
+    require(len(template.get("containers", [])) == 1, "Plantilla inesperada")
+    service_scaling = service.get("scaling", {})
+    revision_scaling = template.get("scaling", {})
+    for settings in (service_scaling, revision_scaling):
         require(settings.get("minInstanceCount", 0) == 0, "Mínimo distinto de cero")
-    require(service["template"]["scaling"].get("maxInstanceCount") == 3, "Máximo de revisión inesperado")
-    require(service.get("scaling", {}).get("maxInstanceCount", 3) == 3, "Máximo de servicio inesperado")
+    limits = {settings.get("maxInstanceCount", 0) for settings in (service_scaling, revision_scaling)}
+    require(3 in limits and limits <= {0, 3}, "Máximo efectivo distinto de tres")
     targets = []
-    for s in service["trafficStatuses"]:
-        t = {"type": REV, "revision": revision_id(s["revision"]), "percent": s.get("percent", 0)}
+    for s in service.get("trafficStatuses", []):
+        revision = s.get("revision")
+        if not revision and s.get("type") == "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST":
+            revision = service.get("latestReadyRevision")
+        require(revision, "Cloud Run no identificó una revisión de tráfico")
+        t = {"type": REV, "revision": revision_id(revision), "percent": s.get("percent", 0)}
         if s.get("tag"):
             t["tag"] = s["tag"]
         targets.append(t)
