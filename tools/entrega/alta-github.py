@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 REPO = "repos/fmazzei/genius-keeper-app/"
 BRANCH = "ops/lacteoca-release"
@@ -28,10 +29,7 @@ def main():
     if repo["id"] != 1035550668 or repo["owner"]["id"] != 219898578 or not repo["permissions"]["admin"]:
         raise ValueError("Se necesita administración del repositorio previsto")
     # Repository-role 5 = repository administrator. Scope is solely the new release branch.
-    spec = {"name":"Lacteoca entregas","target":"branch","enforcement":"active",
-            "conditions":{"ref_name":{"include":["refs/heads/"+BRANCH],"exclude":[]}},
-            "bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}],
-            "rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"update"}]}
+    spec = json.loads(Path(__file__).with_name("lacteoca-entregas.ruleset.json").read_text())
     matches = [r for r in api("rulesets") if r["name"] == spec["name"]]
     if not matches:
         api("rulesets", "POST", spec)
