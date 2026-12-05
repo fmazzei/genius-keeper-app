@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 
 from consultar import PROJECT, REQUEST, seal
+from confianza import AMBAS, ENTREGA
 
 POLICY = "https://cloudresourcemanager.googleapis.com/v1/" + PROJECT + ":getIamPolicy"
 LOGS = "https://logging.googleapis.com/v2/entries:list"
@@ -18,7 +19,7 @@ RELEASE = ".github/lacteoca-mcp-release.json"
 
 
 def post(url, body):
-    req = Request(url, data=json.dumps(body).encode(), headers={
+    req = Request(url, data=None if body is None else json.dumps(body).encode(), headers={
         "Content-Type":"application/json", "Authorization":"Bearer " + os.environ["IAM_READ_TOKEN"]})
     with urlopen(req, timeout=20) as response:
         return json.load(response)
@@ -37,6 +38,10 @@ def report(call=post):
             owners.extend({"id":identity(key, m[5:]), "condicional":"condition" in binding}
                           for m in binding.get("members", []) if m.startswith("user:"))
     result = {"comparacion":key.hex(), "propietarios_directos":owners, "eventos":[]}
+    result["usuarios_roles"] = [
+        {"id":identity(key, m[5:]), "rol":b["role"], "condicional":"condition" in b}
+        for b in policy.get("bindings", []) for m in b.get("members", []) if m.startswith("user:")
+    ]
     known_accounts = ("mcp-chatgpt-stage", "mcp-chatgpt-build", "mcp-chatgpt-deploy",
                       "mcp-chatgpt-traffic", "mcp-chatgpt-inventory", "mcp-chatgpt")
     result["roles_proyecto"] = {
@@ -51,11 +56,17 @@ def report(call=post):
                       'AND protoPayload.methodName:"WorkloadIdentityPoolProvider" '
                       'AND protoPayload.resourceName:"/workloadIdentityPools/lacteoca-mcp-release"')}
     fields = "entries(timestamp,protoPayload),nextPageToken"
-    try:
-        page = call(LOGS + "?" + urlencode({"fields":fields}), body)
-    except HTTPError as exc:
-        result["lectura_auditoria"] = str(exc.code)
-        result["error_auditoria"] = error_category(exc)
+    result["ambitos"] = {}
+    for label, resource in [("proyecto", PROJECT),
+                            ("vista_required_global", PROJECT+"/locations/global/buckets/_Required/views/_AllLogs")]:
+        try:
+            page = call(LOGS + "?" + urlencode({"fields":fields}), {**body, "resourceNames":[resource]})
+            result["ambitos"][label] = "200"
+            break
+        except HTTPError as exc:
+            result["ambitos"][label] = f"{exc.code} {error_category(exc)}"
+            result["lectura_auditoria"] = str(exc.code)
+    else:
         return result
     result["lectura_auditoria"] = "parcial" if page.get("nextPageToken") else "completa"
     for e in page.get("entries", []):
@@ -80,6 +91,25 @@ def error_category(exc):
                 error.get("status") if error.get("status") in safe_reasons else "HTTP_ERROR")
 
 
+def verificar_acceso(call=post):
+    permissions = ["resourcemanager.projects.getIamPolicy", "logging.logEntries.list"]
+    result = {}
+    try:
+        test = POLICY.replace(":getIamPolicy", ":testIamPermissions")
+        result["permisos"] = call(test, {"permissions":permissions}).get("permissions", [])
+    except HTTPError as exc:
+        result["permisos"] = f"{exc.code} {error_category(exc)}"
+    url = ("https://iam.googleapis.com/v1/projects/362565450545/locations/global/"
+           "workloadIdentityPools/lacteoca-mcp-release/providers/github-release?fields=attributeCondition")
+    try:
+        condition = call(url, None)["attributeCondition"]
+        result["proveedor"] = ("entrega_y_diagnostico" if condition == AMBAS else
+                               "solo_entrega" if condition == ENTREGA else "otra_condicion")
+    except HTTPError as exc:
+        result["proveedor"] = f"{exc.code} {error_category(exc)}"
+    return result
+
+
 if __name__ == "__main__":
     cert = json.loads(Path(REQUEST).read_text())["certificado"]
     manifest = json.loads(Path(RELEASE).read_text())
@@ -91,4 +121,5 @@ if __name__ == "__main__":
         resultado = {"http_politica": exc.code, "error_politica": error_category(exc)}
     except Exception as exc:
         resultado = {"error_local": type(exc).__name__}
+    resultado.update(verificar_acceso())
     seal(resultado, cert, Path(os.environ["RUNNER_TEMP"]) / "identidades.cms")
