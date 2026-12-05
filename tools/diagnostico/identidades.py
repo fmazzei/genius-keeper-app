@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from urllib.parse import urlencode
 
 from consultar import PROJECT, REQUEST, seal
 
@@ -29,27 +30,32 @@ def identity(key, value):
 
 def report(call=post):
     key = os.urandom(32)
-    policy = call(POLICY + "?fields=bindings(role,members,condition/title)",
-                  {"options":{"requestedPolicyVersion":3}})
+    policy = call(POLICY, {"options":{"requestedPolicyVersion":3}})
     owners = []
     for binding in policy.get("bindings", []):
         if binding.get("role") == "roles/owner":
             owners.extend({"id":identity(key, m[5:]), "condicional":"condition" in binding}
                           for m in binding.get("members", []) if m.startswith("user:"))
     result = {"comparacion":key.hex(), "propietarios_directos":owners, "eventos":[]}
+    known_accounts = ("mcp-chatgpt-stage", "mcp-chatgpt-build", "mcp-chatgpt-deploy",
+                      "mcp-chatgpt-traffic", "mcp-chatgpt-inventory", "mcp-chatgpt")
+    result["roles_proyecto"] = {
+        account: [b["role"] for b in policy.get("bindings", []) if
+                  f"serviceAccount:{account}@geniuskeeper-36553.iam.gserviceaccount.com" in b.get("members", [])]
+        for account in known_accounts
+    }
     since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
     body = {"resourceNames":[PROJECT], "pageSize":50, "orderBy":"timestamp desc",
             "filter":(f'timestamp >= "{since}" AND log_id("cloudaudit.googleapis.com/activity") '
                       'AND protoPayload.serviceName="iam.googleapis.com" '
                       'AND protoPayload.methodName:"WorkloadIdentityPoolProvider" '
                       'AND protoPayload.resourceName:"/workloadIdentityPools/lacteoca-mcp-release"')}
-    fields = "entries(timestamp,protoPayload(methodName,authenticationInfo(principalEmail,principalSubject))),nextPageToken"
+    fields = "entries(timestamp,protoPayload),nextPageToken"
     try:
-        page = call(LOGS + "?fields=" + fields, body)
+        page = call(LOGS + "?" + urlencode({"fields":fields}), body)
     except HTTPError as exc:
-        if exc.code != 403:
-            raise
-        result["lectura_auditoria"] = "403"
+        result["lectura_auditoria"] = str(exc.code)
+        result["error_auditoria"] = error_category(exc)
         return result
     result["lectura_auditoria"] = "parcial" if page.get("nextPageToken") else "completa"
     for e in page.get("entries", []):
@@ -63,12 +69,26 @@ def report(call=post):
     return result
 
 
-if __name__ == "__main__":
+def error_category(exc):
     try:
-        cert = json.loads(Path(REQUEST).read_text())["certificado"]
-        manifest = json.loads(Path(RELEASE).read_text())
-        if manifest != {"accion":"auditar-identidades","destinatario":sha256(cert.encode()).hexdigest()}:
-            raise ValueError("Destinatario inesperado")
-        seal(report(), cert, Path(os.environ["RUNNER_TEMP"]) / "identidades.cms")
-    except Exception:
-        sys.exit("No se pudo completar la consulta privada de identidades.")
+        error = json.load(exc).get("error", {})
+    except (ValueError, AttributeError, TypeError):
+        return "HTTP_ERROR"
+    safe_reasons = {"IAM_PERMISSION_DENIED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "SERVICE_DISABLED",
+                    "PERMISSION_DENIED", "UNAUTHENTICATED", "INVALID_ARGUMENT", "NOT_FOUND"}
+    return next((d["reason"] for d in error.get("details", []) if d.get("reason") in safe_reasons),
+                error.get("status") if error.get("status") in safe_reasons else "HTTP_ERROR")
+
+
+if __name__ == "__main__":
+    cert = json.loads(Path(REQUEST).read_text())["certificado"]
+    manifest = json.loads(Path(RELEASE).read_text())
+    if manifest != {"accion":"auditar-identidades","destinatario":sha256(cert.encode()).hexdigest()}:
+        sys.exit("El certificado no coincide con la solicitud.")
+    try:
+        resultado = report()
+    except HTTPError as exc:
+        resultado = {"http_politica": exc.code, "error_politica": error_category(exc)}
+    except Exception as exc:
+        resultado = {"error_local": type(exc).__name__}
+    seal(resultado, cert, Path(os.environ["RUNNER_TEMP"]) / "identidades.cms")
