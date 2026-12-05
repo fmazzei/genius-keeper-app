@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 
 import alta
 from confianza import AMBAS, DIAGNOSTICO, ENTREGA
-from consultar import classify, collect, criteria, seal, PROJECT, ENV
+from consultar import classify, collect, criteria, seal, PROJECT, ENV, FIELDS, REASONS
 
 REQUEST = {"inicio":"2026-01-01T00:00:00Z", "fin":"2026-01-01T00:01:00Z", "tipo":"mcp",
            "ubicacion":"global", "certificado":"-----BEGIN CERTIFICATE-----\n"+"A"*128+"\n-----END CERTIFICATE-----\n"}
@@ -32,13 +32,18 @@ class Diagnostico(unittest.TestCase):
             calls.append(body["resourceNames"][0])
             if not calls[-1].endswith("/"+ENV):
                 raise forbidden()
+            if "jsonPayload.razon=" in body["filter"]:
+                if body["filter"].endswith('jsonPayload.razon="invalid_token"'):
+                    return {"entries":[entry("stderr")]}
+                return {}
             if "pageToken" not in body:
                 return {"nextPageToken":"next"}
             return {"entries":[entry("stderr", jsonPayload={"evento":"mcp_oauth_rechazo","razon":"secret-value"}),
                 entry("requests", httpRequest={"status":401, "requestUrl":"never emit this"})]}
         result = collect(REQUEST, read)
-        self.assertEqual(result["conteos"], [["mcp-chatgpt-prueba","401",1],["mcp-chatgpt-prueba","stderr_otro",1]])
-        self.assertEqual([k.rsplit("/",1)[-1] for k in calls], [ENV,"geniuskeeper-36553","_AllLogs","_Default",ENV])
+        self.assertEqual(result["conteos"], [["mcp-chatgpt-prueba","401",1],["mcp-chatgpt-prueba","invalid_token",1],["mcp-chatgpt-prueba","stderr_total",1]])
+        self.assertEqual([k.rsplit("/",1)[-1] for k in calls], [ENV,"geniuskeeper-36553","_AllLogs","_Default",ENV]+[ENV]*len(REASONS))
+        self.assertNotIn("jsonPayload", FIELDS)
 
     def test_broad_read_fails_even_when_empty(self):
         with self.assertRaises(ValueError):

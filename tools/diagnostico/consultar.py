@@ -17,7 +17,7 @@ REQUEST = ".github/lacteoca-mcp-diagnostico.json"
 REASONS = {"autenticacion_requerida", "invalid_token", "usuario_no_autorizado", "insufficient_scope",
            "origen_no_permitido", "url_invalida", "herramienta_no_autorizada"}
 LOGS = {"run.googleapis.com%2Frequests": "http", "run.googleapis.com%2Fstderr": "stderr"}
-FIELDS = "nextPageToken,entries(logName,resource(type,labels),timestamp,httpRequest/status,jsonPayload(razon,evento))"
+FIELDS = "nextPageToken,entries(logName,resource(type,labels),httpRequest/status)"
 UTC = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"
 
 
@@ -64,7 +64,7 @@ def denied(resource, filt, call):
     raise ValueError("Acceso fuera de la vista autorizada")
 
 
-def classify(entry):
+def classify(entry, reason=None):
     resource = entry["resource"]
     labels = resource["labels"]
     rev = labels.get("revision_name", "")
@@ -74,11 +74,11 @@ def classify(entry):
             or not re.fullmatch(r"mcp-chatgpt-[a-z0-9-]{1,51}", rev) or log not in LOGS):
         raise ValueError("Registro fuera de los límites de la vista")
     if LOGS[log] == "http":
+        if reason is not None:
+            raise ValueError("Entrada HTTP en una consulta de stderr")
         status = entry.get("httpRequest", {}).get("status")
         return rev, str(status) if type(status) is int and 100 <= status <= 599 else "http_otro"
-    payload = entry.get("jsonPayload", {})
-    reason = payload.get("razon")
-    return rev, reason if payload.get("evento") == "mcp_oauth_rechazo" and reason in REASONS else "stderr_otro"
+    return rev, reason or "stderr_total"
 
 
 def collect(data, call=listing):
@@ -89,14 +89,32 @@ def collect(data, call=listing):
     for outside in (PROJECT, base + "_AllLogs", base + "_Default"):
         denied(outside, filt, call)
     counts = Counter()
-    for _ in range(20):
-        counts.update(classify(entry) for entry in page.get("entries", []))
-        if not page.get("nextPageToken"):
-            return {"aislamiento": "verificado", "conteos": [[*k, v] for k, v in sorted(counts.items())]}
-        body["pageToken"] = page["nextPageToken"]
-        if _ < 19:
-            page = call(body)
-    raise ValueError("Reducir la ventana de consulta")
+    pages_read = 0
+
+    def count_pages(current, query, reason=None):
+        nonlocal pages_read
+        while True:
+            pages_read += 1
+            counts.update(classify(entry, reason) for entry in current.get("entries", []))
+            token = current.get("nextPageToken")
+            if not token:
+                return
+            if pages_read >= 20:
+                raise ValueError("Reducir la ventana de consulta")
+            current = call({**query, "pageToken": token})
+
+    count_pages(page, body)
+    # Google selecciona cada motivo. El job nunca recibe jsonPayload, URL ni IP.
+    if any(category == "stderr_total" for _, category in counts):
+        for reason in sorted(REASONS):
+            if pages_read >= 20:
+                raise ValueError("Reducir la ventana de consulta")
+            query = {**body, "filter": filt + ' AND log_id("run.googleapis.com/stderr")'
+                     + ' AND jsonPayload.evento="mcp_oauth_rechazo"'
+                     + f' AND jsonPayload.razon="{reason}"'}
+            count_pages(call(query), query, reason)
+    return {"aislamiento": "verificado", "conteos": [[*k, v] for k, v in sorted(counts.items())]}
+
 
 
 def seal(report, cert, target):
