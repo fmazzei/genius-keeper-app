@@ -5,6 +5,10 @@ import sys
 
 
 def validate(request):
+    if request.get("accion") == "auditar-identidades":
+        if set(request) != {"accion", "destinatario"} or not re.fullmatch("[0-9a-f]{64}", request["destinatario"]):
+            raise ValueError("Destinatario inválido")
+        return request
     actions = {
         "recibir": {"sha"}, "compilar": {"sha"}, "publicar": {"sha", "digest", "archivo"},
         "candidata": {"sha", "digest", "actual"},
@@ -34,7 +38,7 @@ def validate(request):
 if __name__ == "__main__":
     with open(".github/lacteoca-mcp-release.json") as source:
         values = validate(json.load(source))
-    if values["accion"] != "restaurar" and values["sha"] != "4cc992e22306c22c059b53536d1dc25bf91b4eb5":
+    if values["accion"] not in ("restaurar", "auditar-identidades") and values["sha"] != "4cc992e22306c22c059b53536d1dc25bf91b4eb5":
         subprocess.run(["git", "merge-base", "--is-ancestor", values["sha"], "origin/feature/chatgpt-mcp-oauth"], check=True)
     with open(sys.argv[1], "a") as output:
         for key, value in values.items():
