@@ -44,7 +44,8 @@ for account in mcp-chatgpt-stage mcp-chatgpt-deploy mcp-chatgpt-traffic; do
     g iam service-accounts create "$account" --display-name="$account"
   fi
 done
-condition="assertion.repository_id=='1035550668' && assertion.repository_owner_id=='219898578' && assertion.ref=='refs/heads/ops/lacteoca-release' && string(assertion.ref_protected)=='true' && assertion.ref_type=='branch' && assertion.workflow_ref=='fmazzei/genius-keeper-app/.github/workflows/lacteoca-mcp-release.yml@refs/heads/ops/lacteoca-release' && assertion.event_name=='push' && assertion.environment in ['lacteoca-mcp-stage','lacteoca-mcp-publish','lacteoca-mcp-deploy','lacteoca-mcp-produccion']"
+condition=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import confianza; print(confianza.ENTREGA)' "$(dirname "$0")/../diagnostico")
+combined=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import confianza; print(confianza.AMBAS)' "$(dirname "$0")/../diagnostico")
 mapping="google.subject=assertion.sub,attribute.lacteoca_delivery=assertion.environment"
 if [[ $mode == --aplicar ]] && gcloud iam workload-identity-pools describe "$pool" --location=global --project="$project" --format=json > "$tmp/pool" 2>/dev/null; then
   jq -e '.state=="ACTIVE" and .disabled!=true' "$tmp/pool" >/dev/null
@@ -55,7 +56,7 @@ else
 fi
 flags=(--workload-identity-pool="$pool" --location=global)
 if [[ $mode == --aplicar ]] && gcloud iam workload-identity-pools providers describe github-release "${flags[@]}" --project="$project" --format=json > "$tmp/provider" 2>/dev/null; then
-  jq -e --arg c "$condition" '.state=="ACTIVE" and .disabled!=true and .oidc.issuerUri=="https://token.actions.githubusercontent.com" and ((.oidc.allowedAudiences//[])|length)==0 and .attributeCondition==$c and .attributeMapping=={"google.subject":"assertion.sub","attribute.lacteoca_delivery":"assertion.environment"}' "$tmp/provider" >/dev/null
+  jq -e --arg c "$condition" --arg combined "$combined" '.state=="ACTIVE" and .disabled!=true and .oidc.issuerUri=="https://token.actions.githubusercontent.com" and ((.oidc.allowedAudiences//[])|length)==0 and (.attributeCondition==$c or .attributeCondition==$combined) and .attributeMapping=={"google.subject":"assertion.sub","attribute.lacteoca_delivery":"assertion.environment"}' "$tmp/provider" >/dev/null
 else
   g iam workload-identity-pools providers create-oidc github-release "${flags[@]}" --issuer-uri=https://token.actions.githubusercontent.com --attribute-mapping="$mapping" --attribute-condition="$condition"
 fi

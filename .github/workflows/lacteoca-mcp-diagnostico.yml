@@ -1,0 +1,40 @@
+name: Lacteoca AI - diagnóstico privado
+on:
+  push:
+    branches: [ops/lacteoca-release]
+    paths: [.github/lacteoca-mcp-diagnostico.json]
+permissions: {}
+jobs:
+  consulta:
+    if: github.ref_protected && github.repository_id == '1035550668' && github.repository_owner_id == '219898578'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    environment: lacteoca-mcp-diagnostico
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Comprobar protecciones y probar con datos sintéticos
+        run: |
+          python3 -c 'import sys; sys.path.insert(0, "tools/diagnostico"); from alta import protections; protections()'
+          python3 -m unittest discover -s tools/diagnostico
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        id: federacion
+        with:
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-mcp-release/providers/github-release
+          project_id: geniuskeeper-36553
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Consultar y cifrar
+        env:
+          DIAG_TOKEN: ${{ steps.federacion.outputs.auth_token }}
+        run: python3 tools/diagnostico/consultar.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: informe-cifrado
+          path: ${{ runner.temp }}/informe.cms
+          retention-days: 1
+          if-no-files-found: error
