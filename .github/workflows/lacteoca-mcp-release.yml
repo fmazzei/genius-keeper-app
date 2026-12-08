@@ -274,6 +274,86 @@ jobs:
           ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
         run: bash tools/entrega/privado.sh bash tools/entrega/probar_paquete.sh
 
+  auditar-version:
+    needs: solicitud
+    if: needs.solicitud.outputs.accion == 'auditar-version'
+    environment: lacteoca-mcp-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SOURCE_SHA: ${{ needs.solicitud.outputs.sha }}
+      DIGEST: ${{ needs.solicitud.outputs.digest }}
+      ARCHIVE_SHA: ${{ needs.solicitud.outputs.archivo }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        id: gcp
+        with:
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-mcp-release/providers/github-release
+          service_account: mcp-chatgpt-build@geniuskeeper-36553.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Comprobar acceso sin cambiar recursos
+        env:
+          ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          exec >/dev/null 2>&1
+          set -euo pipefail
+          bash tools/entrega/archivo.sh recuperar
+          tar -xf "$RUNNER_TEMP/imagen.tar" -O fuente.bundle > "$RUNNER_TEMP/fuente.bundle"
+          git fetch --no-tags "$RUNNER_TEMP/fuente.bundle" refs/heads/revision/ensayo-azul-minimo
+          [[ "$(git rev-parse FETCH_HEAD)" == "$SOURCE_SHA" ]]
+          git show "$SOURCE_SHA:functions/handlers/operaciones/planes.js" > "$RUNNER_TEMP/contrato-privado.js"
+          python3 tools/entrega/preflight_version.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: preflight-cifrado
+          path: ${{ runner.temp }}/preflight.cms
+          retention-days: 1
+          if-no-files-found: error
+
+  verificar-trafico-anterior:
+    needs: solicitud
+    if: needs.solicitud.outputs.accion == 'auditar-version'
+    environment: lacteoca-mcp-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        id: gcp
+        with:
+          workload_identity_provider: projects/362565450545/locations/global/workloadIdentityPools/lacteoca-mcp-release/providers/github-release
+          service_account: mcp-chatgpt-deploy@geniuskeeper-36553.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/run.readonly
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verificar revisión y tráfico con acceso de solo lectura
+        env:
+          ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+          ORIGIN_AZUL: ${{ vars.LACTEOCA_ORIGIN_AZUL }}
+          ORIGIN_VERDE: ${{ vars.LACTEOCA_ORIGIN_VERDE }}
+        run: |
+          exec >/dev/null 2>&1
+          git show 60fa1e226b52c4cd0f606903d0985be4099f3ef1:.github/lacteoca-mcp-release.json > .github/lacteoca-mcp-release.json
+          python3 tools/entrega/validar_etiqueta.py
+
   publicar-version:
     needs: [solicitud, probar-version]
     if: needs.solicitud.outputs.accion == 'publicar-version'
