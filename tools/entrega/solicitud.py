@@ -12,6 +12,7 @@ def validate(request):
     actions = {
         "recibir": {"sha"}, "compilar": {"sha"}, "publicar": {"sha", "digest", "archivo"},
         "candidata": {"sha", "digest", "actual"},
+        "verificar-etiqueta": {"sha", "digest", "actual", "destino", "etiqueta"},
         "verificar": {"sha", "digest", "actual"},
         "promover": {"sha", "digest", "actual", "destino", "evidencia"},
         "restaurar": {"sha", "digest", "actual", "destino"},
@@ -19,7 +20,7 @@ def validate(request):
     action = request["accion"]
     if set(request) != actions[action] | {"accion"}:
         raise ValueError("Campos inesperados o ausentes")
-    patterns = {"sha": "[0-9a-f]{40}", "digest": "sha256:[0-9a-f]{64}", "archivo": "[0-9a-f]{64}",
+    patterns = {"etiqueta": "(azul|verde)", "sha": "[0-9a-f]{40}", "digest": "sha256:[0-9a-f]{64}", "archivo": "[0-9a-f]{64}",
                 "actual": "mcp-chatgpt-[a-z0-9-]{1,45}", "destino": "mcp-chatgpt-[a-z0-9-]{1,45}",
                 "evidencia": r"https://github\.com/fmazzei/genius-keeper-app/actions/runs/[1-9][0-9]*"}
     for key in actions[action]:
