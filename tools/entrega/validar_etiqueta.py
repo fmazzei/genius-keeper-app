@@ -1,9 +1,40 @@
 """Comprobación de solo lectura de una revisión etiquetada, sin registrar su configuración."""
+import base64
 import json
+import os
+import ssl
+import sys
 from pathlib import Path
 
 from solicitud import validate
 from trafico import API, IMAGE, SA, google, image_for, probe, require, slot_origin, snapshot
+
+
+def perfil(revision, produccion):
+    def mapa(config, nombre):
+        if nombre not in config:
+            return {}
+        # Una referencia indirecta o ilegible nunca cuenta como una concesión ausente.
+        return json.loads(config[nombre])
+
+    sujetos = mapa(revision, "CHATGPT_MCP_SUBJECTS")
+    previos = mapa(produccion, "CHATGPT_MCP_SUBJECTS")
+    modulos = mapa(revision, "CHATGPT_MCP_MODULOS")
+    reglas = mapa(revision, "CHATGPT_MCP_ESCRITURAS")
+    comunes = sujetos.keys() & previos.keys()
+    grupos = []
+    for sujeto in comunes:
+        rutas = reglas.get(sujeto, {}).values()
+        grupos.append({
+            "lee": "lacteoca:read" in sujetos[sujeto],
+            "gk": "gk" in modulos.get(sujeto, []),
+            "kroma": "kroma" in modulos.get(sujeto, []),
+            "actualiza": "lacteoca:update" in sujetos[sujeto],
+            "rutas_actualizables": sum("actualizar" in acciones for acciones in rutas),
+        })
+    return {"sujetos_en_produccion": len(previos), "sujetos_en_candidata": len(sujetos),
+            "sujetos_comunes": len(comunes), "aprobaciones": bool(revision.get("CHATGPT_MCP_APROBACION_CLIENT_ID")),
+            "perfil_comun_unico": grupos[0] if len(grupos) == 1 else None}
 
 
 def comprobar(request):
@@ -32,6 +63,11 @@ def comprobar(request):
         require(live.get(field) and live[field] == blue.get(field), "Configuración OAuth inesperada")
     require(blue.get("CHATGPT_MCP_ORIGEN_APROBACION") == origin, "Origen de aprobación inesperado")
     probe(origin, live["CHATGPT_MCP_RESOURCE"], live["CHATGPT_MCP_ISSUER"])
+    if "certificado_der" in request:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "diagnostico"))
+        from consultar import seal
+        cert = ssl.DER_cert_to_PEM_cert(base64.b64decode(request["certificado_der"], validate=True))
+        seal(perfil(blue, live), cert, Path(os.environ["RUNNER_TEMP"]) / "perfil.cms")
 
 
 if __name__ == "__main__":

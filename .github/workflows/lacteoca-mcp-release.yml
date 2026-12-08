@@ -264,6 +264,12 @@ jobs:
           ORIGIN_AZUL: ${{ vars.LACTEOCA_ORIGIN_AZUL }}
           ORIGIN_VERDE: ${{ vars.LACTEOCA_ORIGIN_VERDE }}
         run: bash tools/entrega/privado.sh python3 tools/entrega/validar_etiqueta.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: perfil-cifrado
+          path: ${{ runner.temp }}/perfil.cms
+          retention-days: 1
+          if-no-files-found: ignore
 
   candidata:
     needs: [solicitud, pruebas]

@@ -18,11 +18,14 @@ def validate(request):
         "restaurar": {"sha", "digest", "actual", "destino"},
     }
     action = request["accion"]
+    if action == "verificar-etiqueta" and "certificado_der" in request:
+        actions[action].add("certificado_der")
     if set(request) != actions[action] | {"accion"}:
         raise ValueError("Campos inesperados o ausentes")
     patterns = {"etiqueta": "(azul|verde)", "sha": "[0-9a-f]{40}", "digest": "sha256:[0-9a-f]{64}", "archivo": "[0-9a-f]{64}",
                 "actual": "mcp-chatgpt-[a-z0-9-]{1,45}", "destino": "mcp-chatgpt-[a-z0-9-]{1,45}",
                 "evidencia": r"https://github\.com/fmazzei/genius-keeper-app/actions/runs/[1-9][0-9]*"}
+    patterns["certificado_der"] = "[A-Za-z0-9+/]{100,4000}={0,2}"
     for key in actions[action]:
         if not re.fullmatch(patterns[key], request[key]):
             raise ValueError("Valor inválido: " + key)
@@ -43,4 +46,5 @@ if __name__ == "__main__":
         subprocess.run(["git", "merge-base", "--is-ancestor", values["sha"], "origin/feature/chatgpt-mcp-oauth"], check=True)
     with open(sys.argv[1], "a") as output:
         for key, value in values.items():
-            print(f"{key}={value}", file=output)
+            if key != "certificado_der":
+                print(f"{key}={value}", file=output)
