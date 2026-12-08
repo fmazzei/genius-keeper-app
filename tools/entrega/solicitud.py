@@ -4,7 +4,24 @@ import subprocess
 import sys
 
 
+SHA_PRIVADO = "37df0f23a1b0e870fefa094a8b9d59864da5a585"
+DIGEST_PRIVADO = "sha256:265611bb5372e1045b9f361e6010b1655f2489e68e341f1269ac1a70e4dc88d9"
+ARCHIVO_PRIVADO = "ec189b689f54176d330f51d9919adff0e9396c3f8da484db6f3d15dba8f76ae6"
+
+
 def validate(request):
+    if request.get("accion") in ("recibir-version", "publicar-version"):
+        fields = {"accion", "sha", "digest", "archivo"}
+        if request["accion"] == "recibir-version":
+            fields |= {"bytes", "md5", "certificado_der"}
+            if request.get("bytes") != 71680 or request.get("md5") != "yNAH9EW9dI42AT01BRHL5Q==":
+                raise ValueError("Paquete de recepción inesperado")
+            if not re.fullmatch("[A-Za-z0-9+/]{100,4000}={0,2}", request.get("certificado_der", "")):
+                raise ValueError("Certificado inválido")
+        if (set(request) != fields or request["sha"] != SHA_PRIVADO or request["digest"] != DIGEST_PRIVADO
+                or request["archivo"] != ARCHIVO_PRIVADO):
+            raise ValueError("El paquete no corresponde al artefacto aprobado")
+        return request
     if request.get("accion") == "auditar-identidades":
         if set(request) != {"accion", "destinatario"} or not re.fullmatch("[0-9a-f]{64}", request["destinatario"]):
             raise ValueError("Destinatario inválido")
@@ -42,7 +59,7 @@ def validate(request):
 if __name__ == "__main__":
     with open(".github/lacteoca-mcp-release.json") as source:
         values = validate(json.load(source))
-    if values["accion"] not in ("restaurar", "auditar-identidades") and values["sha"] != "4cc992e22306c22c059b53536d1dc25bf91b4eb5":
+    if values["accion"] not in ("restaurar", "auditar-identidades", "recibir-version", "publicar-version") and values["sha"] != "4cc992e22306c22c059b53536d1dc25bf91b4eb5":
         subprocess.run(["git", "merge-base", "--is-ancestor", values["sha"], "origin/feature/chatgpt-mcp-oauth"], check=True)
     with open(sys.argv[1], "a") as output:
         for key, value in values.items():
