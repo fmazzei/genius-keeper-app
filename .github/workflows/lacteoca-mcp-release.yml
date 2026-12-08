@@ -276,7 +276,7 @@ jobs:
 
   auditar-version:
     needs: solicitud
-    if: needs.solicitud.outputs.accion == 'auditar-version'
+    if: needs.solicitud.outputs.accion == 'auditar-version' || needs.solicitud.outputs.accion == 'auditar-ruta'
     environment: lacteoca-mcp-publish
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -307,11 +307,13 @@ jobs:
         run: |
           exec >/dev/null 2>&1
           set -euo pipefail
-          bash tools/entrega/archivo.sh recuperar
-          tar -xf "$RUNNER_TEMP/imagen.tar" -O fuente.bundle > "$RUNNER_TEMP/fuente.bundle"
-          git fetch --no-tags "$RUNNER_TEMP/fuente.bundle" refs/heads/revision/ensayo-azul-minimo
-          [[ "$(git rev-parse FETCH_HEAD)" == "$SOURCE_SHA" ]]
-          git show "$SOURCE_SHA:functions/handlers/operaciones/planes.js" > "$RUNNER_TEMP/contrato-privado.js"
+          if [[ -n "$SOURCE_SHA" ]]; then
+            bash tools/entrega/archivo.sh recuperar
+            tar -xf "$RUNNER_TEMP/imagen.tar" -O fuente.bundle > "$RUNNER_TEMP/fuente.bundle"
+            git fetch --no-tags "$RUNNER_TEMP/fuente.bundle" refs/heads/revision/ensayo-azul-minimo
+            [[ "$(git rev-parse FETCH_HEAD)" == "$SOURCE_SHA" ]]
+            git show "$SOURCE_SHA:functions/handlers/operaciones/planes.js" > "$RUNNER_TEMP/contrato-privado.js"
+          fi
           python3 tools/entrega/preflight_version.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -322,7 +324,7 @@ jobs:
 
   verificar-trafico-anterior:
     needs: solicitud
-    if: needs.solicitud.outputs.accion == 'auditar-version'
+    if: needs.solicitud.outputs.accion == 'auditar-version' || needs.solicitud.outputs.accion == 'auditar-ruta'
     environment: lacteoca-mcp-deploy
     runs-on: ubuntu-latest
     timeout-minutes: 3

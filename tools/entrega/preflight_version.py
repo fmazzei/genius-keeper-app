@@ -34,20 +34,26 @@ def get(url):
 
 
 def inspect():
-    source = Path(os.environ["RUNNER_TEMP"], "contrato-privado.js").read_text()
-    collection = re.search(r'^const COLECCION_ENSAYO = "([a-z_/]+)";$', source, re.M)[1]
-    doc = re.search(r'^const DOCUMENTO_ENSAYO = COLECCION_ENSAYO \+ "/([a-z_]+)";$', source, re.M)[1]
-    assert len(collection.split("/")) == 3
+    request = json.loads(Path(".github/lacteoca-mcp-release.json").read_text())
+    if request["accion"] == "auditar-ruta":
+        collection = request["coleccion_prueba"]
+        assert re.fullmatch(r"lacteoca_ai_pruebas_[a-z]{4,8}", collection)
+        doc = "edicion_azul"
+    else:
+        source = Path(os.environ["RUNNER_TEMP"], "contrato-privado.js").read_text()
+        collection = re.search(r'^const COLECCION_ENSAYO = "([a-z_/]+)";$', source, re.M)[1]
+        doc = re.search(r'^const DOCUMENTO_ENSAYO = COLECCION_ENSAYO \+ "/([a-z_]+)";$', source, re.M)[1]
+        assert len(collection.split("/")) == 3
     fs = "https://firestore.googleapis.com/v1/" + PARENT
     root = fs + "/documents/" + quote(collection)
     report = {}
     for name, url, key in [
         ("ficha", root + "/" + doc + "?mask.fieldPaths=__name__&fields=name", "name"),
-        ("coleccion", root + "?pageSize=1&mask.fieldPaths=__name__&fields=documents%2Fname,nextPageToken", "documents"),
+        ("coleccion", root + "?pageSize=1&showMissing=true&mask.fieldPaths=__name__&fields=documents%2Fname,nextPageToken", "documents"),
         ("funciones_v1", f"https://cloudfunctions.googleapis.com/v1/projects/{PROJECT}/locations/-/functions?pageSize=1&fields=functions%2Fname,nextPageToken,unreachable", "functions"),
         ("funciones_v2", f"https://cloudfunctions.googleapis.com/v2/projects/{PROJECT}/locations/-/functions?pageSize=1&fields=functions%2Fname,nextPageToken,unreachable", "functions"),
         ("eventarc", f"https://eventarc.googleapis.com/v1/projects/{PROJECT}/locations/-/triggers?pageSize=1&fields=triggers%2Fname,nextPageToken,unreachable", "triggers"),
-        ("ttl", fs + "/collectionGroups/" + collection.rsplit("/", 1)[1] + "/fields?" + urlencode({"filter":"ttlConfig:*","pageSize":1,"fields":"fields/name,nextPageToken"}), "fields"),
+        ("ttl", fs + "/collectionGroups/" + collection.rsplit("/", 1)[-1] + "/fields?" + urlencode({"filter":"ttlConfig:*","pageSize":1,"fields":"fields/name,nextPageToken"}), "fields"),
     ]:
         status, data = get(url)
         report[name] = {"http": status, "hay_resultados": bool(data.get(key)) if status == 200 else None,

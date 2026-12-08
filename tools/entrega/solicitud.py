@@ -10,6 +10,12 @@ ARCHIVO_PRIVADO = "ec189b689f54176d330f51d9919adff0e9396c3f8da484db6f3d15dba8f76
 
 
 def validate(request):
+    if request.get("accion") == "auditar-ruta":
+        if (set(request) != {"accion", "coleccion_prueba", "certificado_der"}
+                or not re.fullmatch(r"lacteoca_ai_pruebas_[a-z]{4,8}", request["coleccion_prueba"])
+                or not re.fullmatch(r"[A-Za-z0-9+/]{100,4000}={0,2}", request["certificado_der"])):
+            raise ValueError("Solicitud de inventario inválida")
+        return request
     if request.get("accion") in ("recibir-version", "publicar-version", "auditar-version"):
         fields = {"accion", "sha", "digest", "archivo"}
         if request["accion"] == "recibir-version":
@@ -63,7 +69,7 @@ def validate(request):
 if __name__ == "__main__":
     with open(".github/lacteoca-mcp-release.json") as source:
         values = validate(json.load(source))
-    if values["accion"] not in ("restaurar", "auditar-identidades", "recibir-version", "publicar-version", "auditar-version") and values["sha"] != "4cc992e22306c22c059b53536d1dc25bf91b4eb5":
+    if values["accion"] not in ("auditar-ruta", "restaurar", "auditar-identidades", "recibir-version", "publicar-version", "auditar-version") and values["sha"] != "4cc992e22306c22c059b53536d1dc25bf91b4eb5":
         subprocess.run(["git", "merge-base", "--is-ancestor", values["sha"], "origin/feature/chatgpt-mcp-oauth"], check=True)
     with open(sys.argv[1], "a") as output:
         for key, value in values.items():
