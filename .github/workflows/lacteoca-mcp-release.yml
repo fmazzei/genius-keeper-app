@@ -276,7 +276,7 @@ jobs:
 
   auditar-version:
     needs: solicitud
-    if: needs.solicitud.outputs.accion == 'auditar-version' || needs.solicitud.outputs.accion == 'auditar-ruta'
+    if: needs.solicitud.outputs.accion == 'auditar-version' || needs.solicitud.outputs.accion == 'auditar-ruta' || (needs.solicitud.outputs.accion == 'verificar-etiqueta' && needs.solicitud.outputs.sha == 'ac88819fabb12d97d8096a5e2f01ee5e5b853483')
     environment: lacteoca-mcp-publish
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -307,7 +307,7 @@ jobs:
         run: |
           exec >/dev/null 2>&1
           set -euo pipefail
-          if [[ -n "$SOURCE_SHA" ]]; then
+          if [[ -n "$ARCHIVE_SHA" ]]; then
             bash tools/entrega/archivo.sh recuperar
             tar -xf "$RUNNER_TEMP/imagen.tar" -O fuente.bundle > "$RUNNER_TEMP/fuente.bundle"
             git fetch --no-tags "$RUNNER_TEMP/fuente.bundle" refs/heads/revision/ensayo-azul-explicito

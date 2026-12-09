@@ -1,6 +1,6 @@
 {
-  "accion": "publicar-version",
+  "accion": "candidata",
   "sha": "ac88819fabb12d97d8096a5e2f01ee5e5b853483",
   "digest": "sha256:1432f251912988ca4fce962ef3e4ccf9224928a400c3e63fccdcc7054d9c7abd",
-  "archivo": "b0a948e5ed2c2d1ec6423b7fde94147f9d3ea0fbd28c2f3ecd08052513c1eeaa"
+  "actual": "mcp-chatgpt-00001-jkp"
 }

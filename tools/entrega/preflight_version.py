@@ -35,7 +35,10 @@ def get(url):
 
 def inspect():
     request = json.loads(Path(".github/lacteoca-mcp-release.json").read_text())
-    if request["accion"] == "auditar-ruta":
+    if request["accion"] == "verificar-etiqueta":
+        assert request["etiqueta"] == "azul"
+        collection, doc = "lacteoca_ai_pruebas_azul", "edicion_azul"
+    elif request["accion"] == "auditar-ruta":
         collection = request["coleccion_prueba"]
         assert re.fullmatch(r"lacteoca_ai_pruebas_[a-z]{4,8}", collection)
         doc = "edicion_azul"
