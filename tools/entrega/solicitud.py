@@ -4,9 +4,9 @@ import subprocess
 import sys
 
 
-SHA_PRIVADO = "37df0f23a1b0e870fefa094a8b9d59864da5a585"
-DIGEST_PRIVADO = "sha256:265611bb5372e1045b9f361e6010b1655f2489e68e341f1269ac1a70e4dc88d9"
-ARCHIVO_PRIVADO = "ec189b689f54176d330f51d9919adff0e9396c3f8da484db6f3d15dba8f76ae6"
+SHA_PRIVADO = "ac88819fabb12d97d8096a5e2f01ee5e5b853483"
+DIGEST_PRIVADO = "sha256:1432f251912988ca4fce962ef3e4ccf9224928a400c3e63fccdcc7054d9c7abd"
+ARCHIVO_PRIVADO = "b0a948e5ed2c2d1ec6423b7fde94147f9d3ea0fbd28c2f3ecd08052513c1eeaa"
 
 
 def validate(request):
@@ -20,7 +20,7 @@ def validate(request):
         fields = {"accion", "sha", "digest", "archivo"}
         if request["accion"] == "recibir-version":
             fields |= {"bytes", "md5", "certificado_der"}
-            if request.get("bytes") != 71680 or request.get("md5") != "yNAH9EW9dI42AT01BRHL5Q==":
+            if request.get("bytes") != 81920 or request.get("md5") != "Bp+hypXBCPYgk88R1mMXQQ==":
                 raise ValueError("Paquete de recepción inesperado")
             if not re.fullmatch("[A-Za-z0-9+/]{100,4000}={0,2}", request.get("certificado_der", "")):
                 raise ValueError("Certificado inválido")
@@ -63,13 +63,18 @@ def validate(request):
         raise ValueError("La recepción excepcional corresponde a 4cc992e")
     if request["sha"] == approved_sha and "digest" in request and request["digest"] != "sha256:bfff097860080a54dae466ccff68a09a21ccfc41380a4f068de051daf4b7b883":
         raise ValueError("El digest de la primera candidata requiere una autorización nueva")
+    if request["sha"] == SHA_PRIVADO or request.get("digest") == DIGEST_PRIVADO:
+        if (request["sha"] != SHA_PRIVADO or request.get("digest") != DIGEST_PRIVADO
+                or action not in ("candidata", "verificar-etiqueta")
+                or request.get("etiqueta", "azul") != "azul"):
+            raise ValueError("Artefacto exclusivo del ensayo Azul")
     return request
 
 
 if __name__ == "__main__":
     with open(".github/lacteoca-mcp-release.json") as source:
         values = validate(json.load(source))
-    if values["accion"] not in ("auditar-ruta", "restaurar", "auditar-identidades", "recibir-version", "publicar-version", "auditar-version") and values["sha"] != "4cc992e22306c22c059b53536d1dc25bf91b4eb5":
+    if values["accion"] not in ("auditar-ruta", "restaurar", "auditar-identidades", "recibir-version", "publicar-version", "auditar-version") and values["sha"] not in (SHA_PRIVADO, "4cc992e22306c22c059b53536d1dc25bf91b4eb5"):
         subprocess.run(["git", "merge-base", "--is-ancestor", values["sha"], "origin/feature/chatgpt-mcp-oauth"], check=True)
     with open(sys.argv[1], "a") as output:
         for key, value in values.items():

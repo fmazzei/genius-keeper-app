@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from solicitud import validate
-from trafico import API, IMAGE, SA, google, image_for, probe, require, slot_origin, snapshot
+from trafico import DIGEST_ENSAYO, SHA_ENSAYO, API, IMAGE, SA, google, image_for, probe, require, slot_origin, snapshot
 
 
 def perfil(revision, produccion):
@@ -59,10 +59,15 @@ def comprobar(request):
     def env(rev):
         return {v["name"]: v.get("value") for v in rev["containers"][0]["env"]}
     live, blue = env(current), env(candidate)
-    for field in ("CHATGPT_MCP_RESOURCE", "CHATGPT_MCP_ISSUER", "CHATGPT_MCP_CLIENT_ID"):
+    for field in ("CHATGPT_MCP_ISSUER", "CHATGPT_MCP_CLIENT_ID"):
         require(live.get(field) and live[field] == blue.get(field), "Configuración OAuth inesperada")
     require(blue.get("CHATGPT_MCP_ORIGEN_APROBACION") == origin, "Origen de aprobación inesperado")
-    probe(origin, live["CHATGPT_MCP_RESOURCE"], live["CHATGPT_MCP_ISSUER"])
+    resource = live["CHATGPT_MCP_RESOURCE"]
+    if request["digest"] == DIGEST_ENSAYO:
+        require(request["sha"] == SHA_ENSAYO and tag == "azul", "Ensayo inesperado")
+        resource = origin + "/mcp"
+    require(blue.get("CHATGPT_MCP_RESOURCE") == resource, "Audiencia inesperada")
+    probe(origin, resource, live["CHATGPT_MCP_ISSUER"])
     if "certificado_der" in request:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "diagnostico"))
         from consultar import seal

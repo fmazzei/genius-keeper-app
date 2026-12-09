@@ -16,6 +16,10 @@ API = f"{BASE}/services/{SERVICE}"
 IMAGE = f"{REGION}-docker.pkg.dev/{PROJECT}/{SERVICE}/server"
 SA = f"{SERVICE}@{PROJECT}.iam.gserviceaccount.com"
 SLOTS = ("azul", "verde")
+SHA_ENSAYO = "ac88819fabb12d97d8096a5e2f01ee5e5b853483"
+DIGEST_ENSAYO = "sha256:1432f251912988ca4fce962ef3e4ccf9224928a400c3e63fccdcc7054d9c7abd"
+DIGEST_BASE_AZUL = "sha256:bfff097860080a54dae466ccff68a09a21ccfc41380a4f068de051daf4b7b883"
+
 REV = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION"
 
 
@@ -88,6 +92,27 @@ def slot_origin(slot):
     origin = os.environ["ORIGIN_" + slot.upper()]
     require(re.fullmatch(r"https://" + slot + r"---mcp-chatgpt-[a-z0-9.-]+\.run\.app", origin), "Origen de etiqueta inválido")
     return origin
+
+
+def perfil_ensayo(previo, vivo, origen):
+    require(origen == "https://azul---mcp-chatgpt-safjhnvxka-uc.a.run.app", "Etiqueta de ensayo inesperada")
+    for key in ("CHATGPT_MCP_RESOURCE", "CHATGPT_MCP_CLIENT_ID", "CHATGPT_MCP_ISSUER"):
+        require(vivo.get(key) and vivo[key] == previo.get(key), "Discrepancia OAuth antes del ensayo")
+    usuarios = json.loads(previo["CHATGPT_MCP_SUBJECTS"])
+    require(len(usuarios) == 1 and set(usuarios) == set(json.loads(vivo["CHATGPT_MCP_SUBJECTS"])),
+            "No hay un único titular común")
+    sub = next(iter(usuarios))
+    modulos = json.loads(previo["CHATGPT_MCP_MODULOS"])
+    require("gk" in modulos[sub] and previo.get("CHATGPT_MCP_APROBACION_CLIENT_ID"), "Perfil de partida inesperado")
+    require(not any(json.loads(previo.get("CHATGPT_MCP_ESCRITURAS", "{}")).values()), "La base ya permite cambios")
+    lecturas = [s for s in usuarios[sub] if s in ("lacteoca:read", "simulador:read")]
+    require("lacteoca:read" in lecturas, "Falta lectura")
+    config = {k: v for k,v in previo.items() if k in {
+        "CHATGPT_MCP_MODULOS", "CHATGPT_MCP_GK_EXCLUSIVAS", "CHATGPT_MCP_UIDS", "CHATGPT_MCP_KROMA_HISTORICAS",
+        "CHATGPT_MCP_RECURSOS_ESPECIALES", "CHATGPT_MCP_APROBACION_CLIENT_ID"}}
+    return {**config, "CHATGPT_MCP_RESOURCE": origen + "/mcp",
+            "CHATGPT_MCP_SUBJECTS": json.dumps({sub: lecturas}),
+            "CHATGPT_MCP_ESCRITURAS": "{}"}
 
 
 def image_for(revision):
@@ -180,6 +205,16 @@ def main():
         permitted = {"CHATGPT_MCP_MODULOS", "CHATGPT_MCP_GK_EXCLUSIVAS", "CHATGPT_MCP_UIDS", "CHATGPT_MCP_KROMA_HISTORICAS",
                      "CHATGPT_MCP_RECURSOS_ESPECIALES", "CHATGPT_MCP_ESCRITURAS", "CHATGPT_MCP_APROBACION_CLIENT_ID", "CHATGPT_MCP_SUBJECTS"}
         require(isinstance(profile, dict) and set(profile) <= permitted and all(isinstance(v, str) for v in profile.values()), "Perfil de despliegue inválido")
+        if request["sha"] == SHA_ENSAYO or request["digest"] == DIGEST_ENSAYO:
+            require(request["sha"] == SHA_ENSAYO and request["digest"] == DIGEST_ENSAYO and slot == "azul",
+                    "Artefacto o etiqueta del ensayo inesperados")
+            anterior = tagged.get(slot)
+            require(anterior and anterior != active and image_for(anterior) == IMAGE + "@" + DIGEST_BASE_AZUL,
+                    "La candidata de partida cambió")
+            base = google(BASE + f"/services/{SERVICE}/revisions/{anterior}")
+            def valores(rev_container):
+                return {v["name"]: v.get("value") for v in rev_container["env"]}
+            profile = perfil_ensayo(valores(base["containers"][0]), valores(container), slot_origin(slot))
         profile["CHATGPT_MCP_ORIGEN_APROBACION"] = slot_origin(slot)
         container["env"] = [v for v in container["env"] if v["name"] not in profile]
         container["env"].extend({"name": k, "value": v} for k,v in profile.items())
@@ -191,6 +226,7 @@ def main():
         expected_active = active
     else:
         target = request["destino"]
+        require(request["digest"] != DIGEST_ENSAYO, "El ensayo no recibe tráfico normal")
         require(image_for(target) == image, "El digest no corresponde a la revisión")
         if action == "promover":
             require(target in [tagged.get(s) for s in SLOTS], "El destino carece de etiqueta de validación")

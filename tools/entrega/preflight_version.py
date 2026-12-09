@@ -43,7 +43,7 @@ def inspect():
         source = Path(os.environ["RUNNER_TEMP"], "contrato-privado.js").read_text()
         collection = re.search(r'^const COLECCION_ENSAYO = "([a-z_/]+)";$', source, re.M)[1]
         doc = re.search(r'^const DOCUMENTO_ENSAYO = COLECCION_ENSAYO \+ "/([a-z_]+)";$', source, re.M)[1]
-        assert len(collection.split("/")) == 3
+        assert collection == "lacteoca_ai_pruebas_azul"
     fs = "https://firestore.googleapis.com/v1/" + PARENT
     root = fs + "/documents/" + quote(collection)
     report = {}

@@ -4,8 +4,9 @@ bash tools/entrega/archivo.sh recuperar
 d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 tar -xf "$RUNNER_TEMP/imagen.tar" -O fuente.bundle > "$d/fuente.bundle"
+git fetch --no-tags origin b9a7705eb1bcba07a6ecc91ebb7209d73d5e182d
 git bundle verify "$d/fuente.bundle"
-git fetch --quiet --no-tags "$d/fuente.bundle" refs/heads/revision/ensayo-azul-minimo
+git fetch --quiet --no-tags "$d/fuente.bundle" refs/heads/revision/ensayo-azul-explicito
 [[ "$(git rev-parse FETCH_HEAD)" == "$SOURCE_SHA" ]]
 mkdir "$d/src" "$d/prod"
 git archive "$SOURCE_SHA" | tar -xf - -C "$d/src"

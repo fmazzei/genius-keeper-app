@@ -76,7 +76,7 @@ jobs:
 
   pruebas:
     needs: solicitud
-    if: contains(fromJSON('["compilar","publicar","verificar","candidata","promover"]'), needs.solicitud.outputs.accion)
+    if: contains(fromJSON('["compilar","publicar","verificar","candidata","promover"]'), needs.solicitud.outputs.accion) && needs.solicitud.outputs.sha != 'ac88819fabb12d97d8096a5e2f01ee5e5b853483'
     environment: lacteoca-mcp-test
     env:
       SOURCE_SHA: ${{ needs.solicitud.outputs.sha }}
@@ -239,7 +239,7 @@ jobs:
 
   probar-version:
     needs: solicitud
-    if: needs.solicitud.outputs.accion == 'publicar-version'
+    if: needs.solicitud.outputs.accion == 'publicar-version' || (needs.solicitud.outputs.accion == 'candidata' && needs.solicitud.outputs.sha == 'ac88819fabb12d97d8096a5e2f01ee5e5b853483')
     environment: lacteoca-mcp-publish
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -249,7 +249,7 @@ jobs:
     env:
       SOURCE_SHA: ${{ needs.solicitud.outputs.sha }}
       DIGEST: ${{ needs.solicitud.outputs.digest }}
-      ARCHIVE_SHA: ${{ needs.solicitud.outputs.archivo }}
+      ARCHIVE_SHA: ${{ needs.solicitud.outputs.archivo || 'b0a948e5ed2c2d1ec6423b7fde94147f9d3ea0fbd28c2f3ecd08052513c1eeaa' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -310,7 +310,7 @@ jobs:
           if [[ -n "$SOURCE_SHA" ]]; then
             bash tools/entrega/archivo.sh recuperar
             tar -xf "$RUNNER_TEMP/imagen.tar" -O fuente.bundle > "$RUNNER_TEMP/fuente.bundle"
-            git fetch --no-tags "$RUNNER_TEMP/fuente.bundle" refs/heads/revision/ensayo-azul-minimo
+            git fetch --no-tags "$RUNNER_TEMP/fuente.bundle" refs/heads/revision/ensayo-azul-explicito
             [[ "$(git rev-parse FETCH_HEAD)" == "$SOURCE_SHA" ]]
             git show "$SOURCE_SHA:functions/handlers/operaciones/planes.js" > "$RUNNER_TEMP/contrato-privado.js"
           fi
@@ -455,8 +455,12 @@ jobs:
           if-no-files-found: ignore
 
   candidata:
-    needs: [solicitud, pruebas]
-    if: contains(fromJSON('["candidata","verificar"]'), needs.solicitud.outputs.accion)
+    needs: [solicitud, pruebas, probar-version]
+    if: >-
+      always() && !cancelled() && needs.solicitud.result == 'success' &&
+      contains(fromJSON('["candidata","verificar"]'), needs.solicitud.outputs.accion) &&
+      ((needs.solicitud.outputs.sha == 'ac88819fabb12d97d8096a5e2f01ee5e5b853483' && needs.probar-version.result == 'success') ||
+       (needs.solicitud.outputs.sha != 'ac88819fabb12d97d8096a5e2f01ee5e5b853483' && needs.pruebas.result == 'success'))
     environment: lacteoca-mcp-deploy
     runs-on: ubuntu-latest
     timeout-minutes: 10
