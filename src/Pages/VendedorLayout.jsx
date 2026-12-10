@@ -56,6 +56,8 @@ import { fmtVence } from '@/utils/fechaCorta.js';
 import { useAvisosVigilante, textoAviso } from '@/hooks/useAvisosVigilante.js';
 import ActivarAvisos from '@/Components/ActivarAvisos.jsx';
 import AgendaPedidos, { VistaAgendaInicio } from '@/Components/AgendaPedidos.jsx';
+import PortadaGK, { AccesoVentasPortada } from '@/Components/PortadaGK.jsx';
+import { hayAccesoAgenda } from '@/utils/portadaAgenda.js';
 import { usePreferenciaAgenda } from '@/hooks/usePreferenciaAgenda.js';
 import { usePedidosVendedor } from '@/hooks/usePedidosVendedor.js';
 import { pedidoPendiente, pedidosParaAgenda } from '@/utils/agendaPedidos.js';
@@ -712,12 +714,12 @@ function AlertasView({ alertas, loadingAlertas, onDelete, uid, avisosVig = [], o
 
 // ─── Main Layout ──────────────────────────────────────────────────────────────
 
-const VendedorLayout = ({ user, onLogout }) => {
+const VendedorLayout = ({ user, onLogout, entradaAgenda = null }) => {
     useColorBarraEstado('#0f172a');
     const { role } = useAuth();
     const { getModulesForRole, ourProductWeight_g } = useAppConfig();
     const modules = getModulesForRole('vendedor');
-    const [currentView, setCurrentView]               = useState('home');
+    const [vista, setCurrentView] = useState(() => entradaAgenda === null ? 'entrada' : entradaAgenda ? 'entradaAgenda' : 'home');
     const [selectedPos, setSelectedPos]               = useState(null);
     const [subView, setSubView]                       = useState(null);
     const [estados, setEstados]                       = useState([]);
@@ -782,6 +784,9 @@ const VendedorLayout = ({ user, onLogout }) => {
     const [agendaSeccion, setAgendaSeccion] = useState('hoy');
     const [pedidoDesdeAgenda, setPedidoDesdeAgenda] = useState(null);
     const agendaHabilitada = vendedor.uid === user.uid && vendedor.agendaComercial === true;
+    const portadaSolicitada = vista === 'entrada' || vista === 'portada';
+    const currentView = portadaSolicitada ? 'home'
+        : vista === 'entradaAgenda' ? (agendaHabilitada ? 'gestion' : 'home') : vista;
     const preferenciaAgenda = usePreferenciaAgenda(user.uid, agendaHabilitada);
     const pedidosResumen = pedidosParaAgenda(agendaHabilitada ? pedidosAgenda || [] : []);
 
@@ -1518,7 +1523,7 @@ const VendedorLayout = ({ user, onLogout }) => {
                 abrirCartera={() => navigate('cartera')} abrirAlertas={() => navigate('alertas')}
                 abrirPedido={abrirPedidoAgenda} nuevoPedido={() => navigate('pedido')}
                 agenda={pedidosResumen} preferencia={preferenciaAgenda} listaCargada={pedidosAgenda != null}
-                errorPedidos={errorPedidosAgenda} planSemanal={gestion} /> : gestion;
+                abrirPortada={() => navigate('portada')} errorPedidos={errorPedidosAgenda} planSemanal={gestion} /> : gestion;
         }
 
         if (currentView === 'cartera') {
@@ -1653,14 +1658,6 @@ const VendedorLayout = ({ user, onLogout }) => {
                         refreshing={loading}
                         className="snap-center shrink-0 w-full h-full flex flex-col overflow-y-auto p-4 pb-24"
                     >
-                        {agendaHabilitada && preferenciaAgenda.fijada && <VistaAgendaInicio {...pedidosResumen}
-                            listaCargada={pedidosAgenda != null} errorPedidos={errorPedidosAgenda}
-                            alerta={alertasCampana[0]?.title}
-                            avance={loading ? 'Cargando facturación…'
-                                : `${facturadasSemana.toLocaleString('es-VE')} tinas retail facturadas`}
-                            abrirPedido={abrirPedidoAgenda} abrirAgenda={() => abrirAgenda('hoy')}
-                            abrirSemana={() => abrirAgenda('semana')} abrirAlertas={() => navigate('alertas')}
-                            preferencia={preferenciaAgenda} />}
                         <SeguidorSemanalView
                             data={seguidor}
                             theme="dark"
@@ -1725,17 +1722,48 @@ const VendedorLayout = ({ user, onLogout }) => {
         loadAlertas(user?.uid);
     };
 
+    if (portadaSolicitada && agendaHabilitada && preferenciaAgenda.fijada) {
+        return <PortadaGK>
+            <div className="w-full max-w-md text-white">
+                <VistaAgendaInicio {...pedidosResumen}
+                    listaCargada={pedidosAgenda != null} errorPedidos={errorPedidosAgenda}
+                    alerta={alertasCampana[0]?.title}
+                    avance={loading ? 'Cargando facturación…'
+                        : `${facturadasSemana.toLocaleString('es-VE')} tinas retail facturadas`}
+                    abrirPedido={abrirPedidoAgenda} abrirAgenda={() => abrirAgenda('hoy')}
+                    abrirSemana={() => abrirAgenda('semana')} abrirAlertas={() => navigate('alertas')}
+                    preferencia={preferenciaAgenda} />
+            </div>
+            <AccesoVentasPortada onClick={() => navigate('home')} />
+            <button type="button" onClick={onLogout} className="mt-5 text-sm font-semibold text-white/70">Cerrar sesión</button>
+        </PortadaGK>;
+    }
+
+    if (portadaSolicitada && hayAccesoAgenda() && ((vendedor.uid !== user.uid && loading)
+        || (agendaHabilitada && preferenciaAgenda.fijada === null && !preferenciaAgenda.error))) {
+        return <PortadaGK>
+            <p className="mb-4 text-sm text-white/70" role="status">Cargando Agenda…</p>
+            <AccesoVentasPortada onClick={() => navigate('home')} />
+        </PortadaGK>;
+    }
+
     return (
         <div className="app-pantalla flex flex-col bg-slate-950 text-white overflow-hidden">
 
             {/* ── Header ── */}
             <header className="box-content h-14 pt-safe bg-slate-900 border-b border-slate-800 flex items-center justify-between px-4 shrink-0">
-                <div className="flex items-center gap-2">
+                {agendaHabilitada && preferenciaAgenda.fijada ? <button type="button" onClick={() => navigate('portada')}
+                    aria-label="Volver a la portada de GK" className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-[#0D2B4C] border border-blue-800/50 flex items-center justify-center">
+                        <TrendingUp size={16} className="text-[#FFD600]" />
+                    </div>
+                    <span className="hidden sm:inline text-white font-bold text-sm">Portada</span>
+                </button> : <div className="flex items-center gap-2">
                     <div className="w-8 h-8 rounded-lg bg-[#0D2B4C] border border-blue-800/50 flex items-center justify-center">
                         <TrendingUp size={16} className="text-[#FFD600]" />
                     </div>
                     <span className="hidden sm:inline text-white font-bold text-sm">GK Vendedor</span>
-                </div>
+                </div>}
                 <div className="flex items-center gap-1 sm:gap-1.5">
                     {/* El botón de recarga se retiró para ganar espacio en la barra:
                         ahora se actualiza HALANDO hacia abajo en cualquiera de las

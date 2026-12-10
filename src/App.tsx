@@ -38,6 +38,7 @@ interface AppNotification {
 const AppLayout: React.FC = () => {
     const { user, role, loading, isAccountSuspended } = useAuth();
     const [isSecurityLocked, setIsSecurityLocked] = useState<boolean>(true);
+    const [entradaAgenda, setEntradaAgenda] = useState<boolean | null>(null);
     // ✅ Se trae la lógica del modal aquí
     const { inviteId, setInviteId } = useInvite();
     
@@ -57,7 +58,7 @@ const AppLayout: React.FC = () => {
     }
 
     if (!user) {
-        return <LoginScreen />;
+        return <LoginScreen onEntradaAgenda={setEntradaAgenda} />;
     }
 
     if (isAccountSuspended) {
@@ -93,7 +94,10 @@ const AppLayout: React.FC = () => {
             return <ManagerLayout user={user} role="gerencia" onLogout={() => signOut(auth)} />;
         }
         if (role === 'vendedor') {
-            return <VendedorLayout user={user} onLogout={() => signOut(auth)} />;
+            return <VendedorLayout key={user.uid} user={user} entradaAgenda={entradaAgenda} onLogout={() => {
+                setEntradaAgenda(null);
+                return signOut(auth);
+            }} />;
         }
         if (role === 'administrador') {
             return <AdministracionLayout user={user} onLogout={() => signOut(auth)} />;
