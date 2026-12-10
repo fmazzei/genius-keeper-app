@@ -96,6 +96,8 @@ var DEFAULT_COMMISSION_CONFIG = {
   // BLOQUES (constructor de remuneración, 3-nov-2026; ver bloquesRemuneracion.js).
   comisionActiva: true,
   // false = sin comisión % (solo fijo y/o bonos en USD)
+  cobranzaDirecta: null,
+  // {activo, gestionPct, puntualidadPct}: pagos recibidos de Zoho.
   baseUnidades: "facturadas",
   // 'cobradas' = unidades de facturas cobradas en el período
   bonoNivel: null,

@@ -189,6 +189,20 @@ async function getInvoiceDetail({ accessToken, organizationId, dataCenter, invoi
     return res.data?.invoice || null;
 }
 
+/** Pagos aplicados a esta factura en su moneda. Las notas de crédito van por otro recurso de Zoho. */
+async function listInvoicePayments({ accessToken, organizationId, dataCenter, invoiceId }) {
+    const { api } = dcUrls(dataCenter);
+    const res = await getZoho(`${api}/books/v3/invoices/${encodeURIComponent(invoiceId)}/payments`, {
+        params: { organization_id: organizationId },
+        headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
+        timeout: 10000,
+    });
+    if (res.data?.code !== 0 || !Array.isArray(res.data.payments)) {
+        throw new Error('Zoho no devolvió la lista de pagos de la factura.');
+    }
+    return res.data.payments;
+}
+
 /**
  * Busca UNA factura por su NÚMERO ("INV-001737") y devuelve su `invoice_id` de
  * Zoho. El documento de GK se identifica por el número, no por el id interno de
@@ -677,5 +691,5 @@ async function getCreditNoteDetail({ accessToken, organizationId, dataCenter, cr
 module.exports = {
     listInvoicesDesde, listCreditNotesDesde, getCreditNoteDetail, listBillsRango, getBillDetail, listJournalsRango, listExpensesRango, getExpense,
     listChartOfAccounts, getAccount, findJournalsByReference, getJournal, createJournal, updateJournal, deleteJournal, submitJournal, urlAsientoWeb,
-    categoriaCxP, listRecurringBills, getAccountBalanceByCode, listVendorBalances, getAccessToken, listInvoicesPage, listAllInvoices, listBillsPage, listAllBills, getInvoiceDetail, findInvoiceIdByNumber, getContactDetail, listAllContacts, exchangeCode, listItems, createInvoice,
+    categoriaCxP, listRecurringBills, getAccountBalanceByCode, listVendorBalances, getAccessToken, listInvoicesPage, listAllInvoices, listBillsPage, listAllBills, getInvoiceDetail, listInvoicePayments, findInvoiceIdByNumber, getContactDetail, listAllContacts, exchangeCode, listItems, createInvoice,
     _internos: { esFallaPasajera, conReintento } };

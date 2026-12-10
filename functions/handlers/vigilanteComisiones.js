@@ -77,6 +77,7 @@ const filasMes = (e) => [
     fila(e.baseUnidades === 'cobradas' ? 'Unidades cobradas (definen el nivel)' : 'Facturado (define el nivel)', `meta ${num(e.metaMensual).toLocaleString('es-VE')} uds`, `${num(e.unidades).toLocaleString('es-VE')} uds${e.comisionActiva === false ? '' : ` · ${e.nivel} ${num(e.tasa)} %`}`),
     fila('Cobrado en el mes', null, usd(e.cobrado)),
     e.comisionNivelMonto != null ? fila('Comisión por nivel', null, usd(e.comisionNivelMonto)) : null,
+    ...(e.bloques || []).filter(b => ['gestionCobranza', 'puntualidadCobranza'].includes(b.id)).map(b => fila(b.nombre, b.detalle, usd(b.monto))),
     num(e.bonoCobranzaMonto) ? fila('Bono cobranza', null, usd(e.bonoCobranzaMonto)) : null,
     num(e.bonoActivacionMonto) ? fila('Bono activación', `${num(e.actSemanasLogradas)} de ${num(e.actSemanasTotales)} semanas`, usd(e.bonoActivacionMonto)) : null,
     num(e.cobradoRecup) ? fila('Cuentas recuperadas', `cobrado ${usd(e.cobradoRecup)} al ${num(e.tasaRecup)} %`, usd(num(e.cobradoRecup) * num(e.tasaRecup) / 100)) : null,

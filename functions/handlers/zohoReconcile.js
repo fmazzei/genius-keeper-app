@@ -16,7 +16,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const functionsV1 = require("firebase-functions");
 const { logger } = require("firebase-functions");
 const admin = require("firebase-admin");
-const { getAccessToken, listAllInvoices, listBillsPage, getInvoiceDetail, getContactDetail, exchangeCode } = require('./zohoApi');
+const { getAccessToken, listAllInvoices, listBillsPage, getInvoiceDetail, listInvoicePayments, getContactDetail, exchangeCode } = require('./zohoApi');
 const { upsertFacturaFromZoho, resolveVendedorFromPreload, esClienteOficina, extraerRif, stripSucursal } = require('./facturaSync');
 const { revertirAcumulados } = require('./facturaCommissionOps');
 const { upsertClientesRegistry, loadClienteMap, sincronizarClientesDesdeContactos } = require('./clientesRegistry');
@@ -518,6 +518,13 @@ async function ejecutarConciliacion({ vendedorId = null, origen = 'manual' } = {
         }
     };
 
+    let consultasPagos = 0;
+    const fetchInvoicePayments = async invoiceId => {
+        if (consultasPagos >= 50) return null;
+        consultasPagos++;
+        return listInvoicePayments({ accessToken, organizationId, dataCenter: creds.dataCenter, invoiceId });
+    };
+
     // RIF del cliente (identidad REAL de la razón social): varias sucursales de
     // Zoho comparten el mismo RIF. El listado no lo trae; se pide el CONTACTO por
     // customer_id (cacheado por cliente para no repetir llamadas) y se extrae el
@@ -735,7 +742,7 @@ async function ejecutarConciliacion({ vendedorId = null, origen = 'manual' } = {
         }
 
         try {
-            const r = await upsertFacturaFromZoho(inv, appConfig, { body: inv, onlyVendedorId: vendedorId, preload, fetchLineItems, stats: zstats, rif });
+            const r = await upsertFacturaFromZoho(inv, appConfig, { body: inv, onlyVendedorId: vendedorId, preload, fetchLineItems, fetchInvoicePayments, stats: zstats, rif });
             if (r.status === 'other_vendor') { res.otrosVendedores++; continue; } // no es de este vendedor
             res.revisadas++;
             if (r.status === 'blocked') { res.bloqueadas++; continue; }
@@ -882,7 +889,7 @@ async function ejecutarConciliacion({ vendedorId = null, origen = 'manual' } = {
         for (const { inv, ref, numero } of aCorregir) {
             try {
                 const r = await upsertFacturaFromZoho(inv, appConfig, {
-                    body: inv, onlyVendedorId: vendedorId, preload, fetchLineItems, stats: zstats, rif: null,
+                    body: inv, onlyVendedorId: vendedorId, preload, fetchLineItems, fetchInvoicePayments, stats: zstats, rif: null,
                 });
                 if (r.status !== 'ok') {
                     if (cuadre.noCorregidas.length < 20) cuadre.noCorregidas.push({ numero, motivo: r.status });
