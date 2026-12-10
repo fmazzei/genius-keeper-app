@@ -20,7 +20,7 @@
 // Puro: lo usan el constructor y la propuesta en PDF, y lo prueban las pruebas.
 
 import { DEFAULT_COMMISSION_CONFIG } from './commissionDefaults.js';
-import { bonoNivelPara, escalonesBonoNivel } from './bloquesRemuneracion.js';
+import { bonoNivelPara, escalonesBonoNivel, tieneCobranzaDirecta } from './bloquesRemuneracion.js';
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v) => Math.round(num(v) * 100) / 100;
@@ -97,6 +97,19 @@ export const PIEZAS = [
             if (c.bajaActiva !== false && num(c.bajaRate) > 0) t.unshift(`${pctTxt(c.bajaRate)} por debajo`);
             return t.length ? t.join(' · ') : 'Sin niveles';
         },
+    },
+    {
+        id: 'cobranzaDirecta', grupo: 'comision', nombre: 'Comisión por cobranza',
+        para: 'Paga por cada abono registrado en Zoho, según la fecha en que se recibió. Las metas conservan las unidades facturadas.',
+        excluye: ['comisionFija', 'comisionNiveles', 'cobranza', 'foodPct', 'recuperadas', 'activacionPct', 'anaquel'],
+        activa: tieneCobranzaDirecta,
+        agregar: (c) => ({ ...c, baseUnidades: 'facturadas', cobranzaDirecta: { activo: true, gestionPct: 2, puntualidadPct: 1 } }),
+        quitar: (c) => ({ ...c, cobranzaDirecta: null }),
+        campos: [
+            { k: 'cobranzaDirecta.gestionPct', label: 'Gestión de cobranza', sufijo: '%' },
+            { k: 'cobranzaDirecta.puntualidadPct', label: 'Puntualidad adicional', sufijo: '%', ayuda: 'Sobre los abonos recibidos hasta el vencimiento de la factura.' },
+        ],
+        resumen: (c) => `${pctTxt(c.cobranzaDirecta?.gestionPct)} por gestión + ${pctTxt(c.cobranzaDirecta?.puntualidadPct)} sobre los pagos puntuales`,
     },
     {
         id: 'bonoNivel', grupo: 'usd', nombre: 'Bono por escalones',
@@ -236,7 +249,7 @@ export const pieza = (id) => PIEZAS.find(p => p.id === id);
 // algo (en dólares o en %). El sueldo no es ninguno de los dos.
 const CLASE = {
     fijo: 'sueldo',
-    comisionFija: 'comision', comisionNiveles: 'comision', foodPct: 'comision', recuperadas: 'comision',
+    cobranzaDirecta: 'comision', comisionFija: 'comision', comisionNiveles: 'comision', foodPct: 'comision', recuperadas: 'comision',
     bonoNivel: 'bono', activacionUSD: 'bono', crecimiento: 'bono', cobranza: 'bono', activacionPct: 'bono',
     anaquel: 'bono', foodNivel: 'bono', foodCrec: 'bono',
 };
@@ -267,7 +280,9 @@ export function agregarPieza(cfg = {}, id) {
     const p = pieza(id);
     if (!p) return cfg;
     let c = completo(cfg);
-    for (const otra of p.excluye || []) if (pieza(otra).activa(c)) c = pieza(otra).quitar(c);
+    for (const otra of PIEZAS) {
+        if ((p.excluye?.includes(otra.id) || otra.excluye?.includes(p.id)) && otra.activa(c)) c = otra.quitar(c);
+    }
     return p.agregar(c);
 }
 
@@ -346,6 +361,15 @@ export function simularEsquema(cfg = {}, escenario = {}) {
     }
     if (activas.has('comisionFija') || activas.has('comisionNiveles')) {
         L(activas.has('comisionFija') ? 'comisionFija' : 'comisionNiveles', cobrado * tasa / 100, `${pctTxt(tasa)} de ${usdTxt(cobrado)} cobrados${nivel && nivel !== 'fija' ? ` (nivel ${nivel})` : ''}`);
+    }
+    if (activas.has('cobranzaDirecta')) {
+        const pagos = Math.max(0, num(e.cobrosUSD));
+        const puntuales = pagos * Math.min(100, Math.max(0, num(e.aTiempoPct))) / 100;
+        const { gestionPct, puntualidadPct } = c.cobranzaDirecta;
+        lineas.push(
+            { id: 'gestionCobranza', nombre: 'Gestión de cobranza', grupo: 'comision', monto: r2(pagos * num(gestionPct) / 100), detalle: `${pctTxt(gestionPct)} de ${usdTxt(pagos)} cobrados` },
+            { id: 'puntualidadCobranza', nombre: 'Puntualidad de cobranza', grupo: 'comision', monto: r2(puntuales * num(puntualidadPct) / 100), detalle: `${pctTxt(puntualidadPct)} de ${usdTxt(puntuales)} cobrados a tiempo` },
+        );
     }
     if (activas.has('bonoNivel')) {
         const b = bonoNivelPara(c, unidades, { meta });
@@ -440,7 +464,17 @@ export function avisosEsquema(cfg = {}) {
         if (esc.some(e => e.umbral <= 0 && e.monto > 0)) out.push({ nivel: 'error', pieza: id, texto: `Un escalón de «${pieza(id).nombre}» empieza en 0: se pagaría sin vender nada.`, arreglos: [] });
         if (num(c[campoMeta]) <= 0 && esc.some(e => e.porPct)) out.push({ nivel: 'error', pieza: id, texto: `Los escalones van en % de la meta, pero la meta ${medida === 'food' ? 'de foodservice ' : ''}está en 0.`, arreglos: [] });
     }
-    if ((act.has('bonoNivel') || act.has('crecimiento')) && c.baseUnidades !== 'cobradas') {
+    if (act.has('cobranzaDirecta')) {
+        const { gestionPct, puntualidadPct } = c.cobranzaDirecta;
+        if ([gestionPct, puntualidadPct].some(tasa => !Number.isFinite(tasa) || tasa < 0 || tasa > 100)
+            || gestionPct + puntualidadPct <= 0 || gestionPct + puntualidadPct > 100) {
+            out.push({ nivel: 'error', pieza: 'cobranzaDirecta', texto: 'Define tasas válidas de gestión y puntualidad con un total mayor a 0 % y de hasta 100 %.', arreglos: [] });
+        }
+        if (pieza('cobranzaDirecta').excluye.some(id => act.has(id))) {
+            out.push({ nivel: 'error', pieza: 'cobranzaDirecta', texto: 'Quita los porcentajes del esquema anterior para evitar pagar dos veces el mismo cobro.', arreglos: [] });
+        }
+    }
+    if (!act.has('cobranzaDirecta') && (act.has('bonoNivel') || act.has('crecimiento')) && c.baseUnidades !== 'cobradas') {
         out.push({ nivel: 'idea', texto: 'Con premios en dólares conviene contar las unidades COBRADAS: así no se paga un bono por algo que el cliente todavía no pagó.', arreglos: [{ texto: 'Contar las cobradas', aplicar: (x) => ({ ...x, baseUnidades: 'cobradas' }) }] });
     }
     if ((act.has('activacionUSD') || act.has('activacionPct')) && (num(c.activacionThreshold) <= 0 || num(c.activacionMinUnits) <= 0)) {

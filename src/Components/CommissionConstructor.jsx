@@ -358,6 +358,7 @@ function Simulador({ config, activas }) {
     const maxCurva = Math.max(1, ...curva.map(c => c.total));
     const tiene = (id) => activas.includes(id);
     const conFood = tiene('foodPct') || tiene('foodNivel') || tiene('foodCrec');
+    const conCobranza = tiene('cobranzaDirecta');
     const conAct = tiene('activacionUSD') || tiene('activacionPct');
     const conCrec = tiene('crecimiento') || tiene('foodCrec');
     return (
@@ -385,7 +386,12 @@ function Simulador({ config, activas }) {
                         ))}
                     </div>
                 )}
-                {tiene('cobranza') && <Deslizar label="Lo que cobra a tiempo" k="aTiempoPct" max={100} esc={esc} setEsc={setEsc} />}
+                {conCobranza && (
+                    <Fila label="Importe cobrado" ayuda="Independiente de las unidades facturadas">
+                        <Numero value={esc.cobrosUSD || 0} onChange={v => setEsc(x => ({ ...x, cobrosUSD: v }))} sufijo="USD" />
+                    </Fila>
+                )}
+                {(conCobranza || tiene('cobranza')) && <Deslizar label="Lo que cobra a tiempo" k="aTiempoPct" max={100} esc={esc} setEsc={setEsc} />}
                 {tiene('recuperadas') && (
                     <div className="flex items-center gap-2">
                         <span className="flex-1 text-xs font-bold text-slate-600">Cobrado de facturas heredadas</span>
@@ -557,11 +563,11 @@ const CommissionConstructor = forwardRef(({ vendedor, onClose }, ref) => {
     // Piezas.
     const poner = (id) => {
         if (activas.includes(id)) { setAbierta(id); return; }
-        const otra = (pieza(id).excluye || []).find(x => activas.includes(x));
+        const incompatibles = activas.filter(x => pieza(id).excluye?.includes(x) || pieza(x).excluye?.includes(id));
         setConfig(c => agregarPieza(c, id));
         setAbierta(id);
         setVerCatalogo(false);
-        setAviso(otra ? `Puse «${pieza(id).nombre}» y quité «${pieza(otra).nombre}»: solo puede haber una comisión %.` : `Puse «${pieza(id).nombre}» con valores de ejemplo: ajústalos y míralo en el paso 3.`);
+        setAviso(incompatibles.length ? `Puse «${pieza(id).nombre}» y quité las piezas incompatibles: ${incompatibles.map(x => pieza(x).nombre).join(', ')}.` : `Puse «${pieza(id).nombre}» con valores de ejemplo: ajústalos y míralo en el paso 3.`);
     };
     const quitar = (id) => {
         setConfig(c => quitarPieza(c, id));
@@ -601,7 +607,7 @@ const CommissionConstructor = forwardRef(({ vendedor, onClose }, ref) => {
                 {/* Resumen fijo arriba: lo que gana al 100 % y si falta corregir algo. */}
                 <div className="sticky top-0 z-10 -mx-4 px-4 py-2 bg-white/95 backdrop-blur border-b border-slate-100 flex items-center gap-3">
                     <div className="flex-1 min-w-0">
-                        <p className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">Al 100 % de la meta gana</p>
+                        <p className="text-[10px] uppercase tracking-widest text-slate-400 font-bold">{activas.includes('cobranzaDirecta') ? 'Al 100 % de la meta, sin sumar cobros' : 'Al 100 % de la meta gana'}</p>
                         <p className="text-xl font-black text-slate-800 leading-none">{money(sim100.total)} <span className="text-xs font-semibold text-slate-400">al mes{sim100.costoPct != null && sim100.ventas > 0 ? ` · ${String(sim100.costoPct).replace('.', ',')} % de lo vendido` : ''}</span></p>
                     </div>
                     {errores > 0
@@ -664,9 +670,9 @@ const CommissionConstructor = forwardRef(({ vendedor, onClose }, ref) => {
                     <p className="text-xs font-bold text-slate-600 mt-3 mb-1.5">¿Qué unidades cuentan para la meta y los premios?</p>
                     <div className="grid grid-cols-2 gap-2">
                         {[['cobradas', 'Las cobradas', 'Solo cuando el cliente paga. Lo más seguro.'], ['facturadas', 'Las facturadas', 'Al facturar, aunque no se haya cobrado.']].map(([k, t, h]) => {
-                            const on = (config.baseUnidades || 'facturadas') === k;
+                            const on = (activas.includes('cobranzaDirecta') ? 'facturadas' : (config.baseUnidades || 'facturadas')) === k;
                             return (
-                                <button key={k} type="button" onClick={() => setConfig(p => ({ ...p, baseUnidades: k }))}
+                                <button key={k} type="button" disabled={activas.includes('cobranzaDirecta') && k === 'cobradas'} onClick={() => setConfig(p => ({ ...p, baseUnidades: k }))}
                                     className={`text-left p-2.5 rounded-xl border ${on ? 'bg-emerald-50 border-emerald-400' : 'bg-white border-slate-200'}`}>
                                     <p className={`text-sm font-bold ${on ? 'text-emerald-800' : 'text-slate-700'}`}>{on && '✓ '}{t}</p>
                                     <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{h}</p>

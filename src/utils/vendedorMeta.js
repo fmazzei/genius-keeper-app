@@ -4,7 +4,7 @@ import { DEFAULT_COMMISSION_CONFIG } from '@/utils/commissionDefaults.js';
 import { cuentaEnCartera } from '@/utils/facturaEstado.js';
 import { reglasDelVendedor, periodosConMeta, periodosDeEmpleo } from '@/utils/periodosComision.js';
 import { kgDeUnidades } from '@/utils/canalVenta.js';
-import { bonoNivelPara, bonoCrecimientoPara, baseDeUnidades, tieneComisionPct } from '@/utils/bloquesRemuneracion.js';
+import { bonoNivelPara, bonoCrecimientoPara, baseDeUnidades, tieneComisionPct, tieneCobranzaDirecta } from '@/utils/bloquesRemuneracion.js';
 
 const MS_DIA = 86400000;
 
@@ -349,6 +349,7 @@ function motorComisiones(meta = {}, facturasIn = [], opts = {}) {
         facturadas: [],   // facturas cuya FECHA cae en el período (nivel)
         cobros: [],       // cobros cuyo PAGO cae en el período (comisión)
         recuperadas: [],  // cuentas recuperadas cobradas en el período
+        pagosCobranza: [],
     }));
     const idxDe = (d) => {
         if (!d) return -1;
@@ -370,6 +371,35 @@ function motorComisiones(meta = {}, facturasIn = [], opts = {}) {
         if (k >= periodos.length) return j;
         item.tardioDeMes = periodos[j].mes;
         return k;
+    };
+
+    // Los pagos comprobados se acreditan por fecha del abono. Si Zoho informa
+    // un pago después del cierre, se reconoce en el siguiente período abierto.
+    const pagosCerrados = new Set(Object.values(cerrados).flatMap(c => c?.pagosCobranzaIncluidos || []));
+    const pagosVistos = new Set();
+    const agregarPagos = (f, origen, fecha, vencimiento) => {
+        // La cartera anterior conserva su liquidación anterior hasta que se
+        // acuerde cómo migrarla. Así el mismo cobro no devenga dos esquemas.
+        if (!tieneCobranzaDirecta(periodos[origen]?.cfg)) return;
+        for (const pago of f.pagosCobranza || []) {
+            const fechaPago = fechaCalendario(pago.fecha);
+            const monto = Number(pago.monto);
+            const clave = pago.id;
+            if (!clave || pagosVistos.has(clave) || pagosCerrados.has(clave) || !fechaPago
+                || fechaPago < fecha || fechaPago > ahora || !(monto > 0) || !Number.isFinite(monto)) continue;
+            let j = idxDe(fechaPago);
+            const configPago = periodos[j]?.cfg;
+            if (!tieneCobranzaDirecta(configPago)) continue;
+            pagosVistos.add(clave);
+            while (j < periodos.length && periodos[j].cerrado && cerrados[periodos[j].periodKey]) j++;
+            if (j >= periodos.length) continue;
+            const puntual = !!vencimiento && fechaPago <= vencimiento;
+            periodos[j].pagosCobranza.push({
+                id: clave, monto, puntual,
+                gestion: monto * (Number(configPago.cobranzaDirecta.gestionPct) || 0) / 100,
+                puntualidad: puntual ? monto * (Number(configPago.cobranzaDirecta.puntualidadPct) || 0) / 100 : 0,
+            });
+        }
     };
 
     // 1) Clasificar facturas.
@@ -405,6 +435,7 @@ function motorComisiones(meta = {}, facturasIn = [], opts = {}) {
         }
         item.origen = idxDe(fecha);
         if (item.origen < 0) return;                 // fuera de todo período
+        agregarPagos(f, item.origen, fecha, item.vencimiento);
         periodos[item.origen].facturadas.push(item);
         normales.push(item);
     });
@@ -539,7 +570,13 @@ function montosPeriodo(p, opts = {}) {
     const bonoCrecimientoMonto = p.bonoCrecimiento?.monto || 0;
     const bonoNivelFoodMonto = p.bonoNivelFood?.monto || 0;
     const bonoCrecimientoFoodMonto = p.bonoCrecimientoFood?.monto || 0;
-    const devengadoComision = comisionNivelMonto + bonoCobranzaMonto + bonoActivacionMonto + bonoAnaquelMonto + bonoRecupMonto + comisionFoodMonto
+    const cobranzaDirecta = {
+        total: r2m(p.pagosCobranza.reduce((s, pago) => s + pago.monto, 0)),
+        puntual: r2m(p.pagosCobranza.reduce((s, pago) => s + (pago.puntual ? pago.monto : 0), 0)),
+        gestion: r2m(p.pagosCobranza.reduce((s, pago) => s + pago.gestion, 0)),
+        puntualidad: r2m(p.pagosCobranza.reduce((s, pago) => s + pago.puntualidad, 0)),
+    };
+    const devengadoComision = cobranzaDirecta.gestion + cobranzaDirecta.puntualidad + comisionNivelMonto + bonoCobranzaMonto + bonoActivacionMonto + bonoAnaquelMonto + bonoRecupMonto + comisionFoodMonto
         + bonoNivelMonto + bonoActivacionUSDMonto + bonoCrecimientoMonto + bonoNivelFoodMonto + bonoCrecimientoFoodMonto;
     return {
         bonoNivelMonto, bonoActivacionUSDMonto, bonoCrecimientoMonto, bonoActivacionUSD: Number(cfg.bonoActivacionUSD) || 0,
@@ -550,7 +587,7 @@ function montosPeriodo(p, opts = {}) {
         bonoActivacionRate: bonoAct, bonoActivacionMonto,
         bonoAnaquelRate: bonoAnaquel, bonoAnaquelMonto, hasAnaquel,
         tasaRecup, bonoRecupMonto, tasaFood, comisionFoodMonto,
-        devengadoComision,
+        devengadoComision, cobranzaDirecta,
         cobrosYaLiquidados: p.cobros.filter(c => c.yaEnCierreMes),
         regulares, aTiempo, food,
     };
@@ -560,7 +597,7 @@ function montosPeriodo(p, opts = {}) {
 const CAMPOS_CONGELADOS = [
     'unidades', 'nivel', 'tasa', 'cobranzaTasa', 'cobrATiempo', 'cobrDen',
     'cobrado', 'cobradoRegular', 'cobradoRegularATiempo', 'cobradoRecup',
-    'cobradoFood', 'comisionFoodMonto', 'comisionNivelMonto', 'cobrosPorOrigen',
+    'cobradoFood', 'comisionFoodMonto', 'comisionNivelMonto', 'cobrosPorOrigen', 'cobranzaDirecta', 'pagosCobranzaIncluidos',
     'bonoCobranzaMonto', 'bonoActivacionMonto', 'bonoAnaquelMonto',
     'actFactor', 'actSemanasLogradas', 'actSemanasTotales',
     'devengadoComision', 'base', 'devengadoTotal', 'modelo',
@@ -619,6 +656,11 @@ export function bloquesDeFila(r = {}, cfg = {}) {
     add('fijo', 'Sueldo fijo', r.base, '', Number(r.base) > 0, 'fijo');
     add('comision', cfg.esquema === 'fija' ? 'Comisión fija' : 'Comisión por niveles', r.comisionNivelMonto,
         r.cobradoRegular != null ? `Sobre $${r2m(r.cobradoRegular)} cobrados` : '', tieneComisionPct(cfg) && Number(r.cobradoRegular) > 0);
+    if (r.cobranzaDirecta) {
+        const c = r.cobranzaDirecta;
+        add('gestionCobranza', 'Gestión de cobranza', c.gestion, `Sobre $${c.total} cobrados`, tieneCobranzaDirecta(cfg));
+        add('puntualidadCobranza', 'Puntualidad de cobranza', c.puntualidad, `Sobre $${c.puntual} cobrados a tiempo`, tieneCobranzaDirecta(cfg));
+    }
     add('bonoNivel', 'Bono por escalones', r.bonoNivelMonto,
         r.bonoNivelEscalon ? (/^escal/i.test(r.bonoNivelEscalon) ? r.bonoNivelEscalon : `Escalón ${r.bonoNivelEscalon}`) : (r.bonoNivelSiguiente ? `Faltan ${r.bonoNivelSiguiente.faltan} uds para ${r.bonoNivelSiguiente.etiqueta}` : ''),
         !!(cfg.bonoNivel && cfg.bonoNivel.activo !== false));
@@ -736,6 +778,7 @@ export function computeEstadosDeCuenta(meta = {}, facturas = [], liquidaciones =
             // Qué cobros entran en este período: si se congela, lo que llegue
             // después con fecha de este mes pasa al siguiente (no se pierde).
             cobrosIncluidos: [...mt.regulares, ...mt.food, ...p.recuperadas].map(c => c.numero),
+            cobranzaDirecta: mt.cobranzaDirecta, pagosCobranzaIncluidos: p.pagosCobranza.map(pago => pago.id),
             bonoCobranzaRate: mt.bonoCobranzaRate, bonoCobranzaMonto: mt.bonoCobranzaMonto,
             bonoActivacionRate: mt.bonoActivacionRate, bonoActivacionMonto: mt.bonoActivacionMonto,
             bonoAnaquelRate: mt.bonoAnaquelRate, bonoAnaquelMonto: mt.bonoAnaquelMonto, hasAnaquel: mt.hasAnaquel,
@@ -880,6 +923,7 @@ export function computeDesglosePeriodo(meta = {}, facturas = [], periodKey, opts
         cobrosPorOrigen: mt.cobrosPorOrigen, comisionNivelMonto: mt.comisionNivelMonto,
         cobradoRegular: mt.cobradoRegular, cobradoRegularATiempo: mt.cobradoRegularATiempo,
         facturasATiempo: conPago(mt.aTiempo),
+        cobranzaDirecta: congelado ? frozen.cobranzaDirecta : mt.cobranzaDirecta,
         bonoCobRate: mt.bonoCobranzaRate, bonoCobranzaMonto: mt.bonoCobranzaMonto,
         // Activación
         actMinUnits, actThreshold, carteraSize, objetivo,
@@ -899,6 +943,7 @@ export function computeDesglosePeriodo(meta = {}, facturas = [], periodKey, opts
         crecimientoFood: p.bonoCrecimientoFood, bonoCrecimientoFoodMonto: mt.bonoCrecimientoFoodMonto,
         bloques: (congelado && Array.isArray(frozen.bloques)) ? frozen.bloques : bloquesDeFila(conCongelado({
             base, comisionNivelMonto: mt.comisionNivelMonto, cobradoRegular: mt.cobradoRegular,
+            cobranzaDirecta: mt.cobranzaDirecta,
             bonoNivelMonto: mt.bonoNivelMonto, bonoNivelEscalon: p.bonoNivel?.escalon?.etiqueta || null, bonoNivelSiguiente: p.bonoNivel?.siguiente || null,
             bonoActivacionUSDMonto: mt.bonoActivacionUSDMonto, semanasLogradas: p.act.semanasLogradas, semanasTotales: p.act.semanasTotales,
             bonoCrecimientoMonto: mt.bonoCrecimientoMonto, crecimiento: p.bonoCrecimiento,

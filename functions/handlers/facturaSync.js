@@ -16,9 +16,58 @@
 
 const functions = require("firebase-functions");
 const admin = require("firebase-admin");
-const { mesCohorteFromDate, periodoCohorteFromDate, diffDias, DEFAULT_COMMISSION_CONFIG } = require('./commissionEngine');
+const { configDelVendedor, mesCohorteFromDate, periodoCohorteFromDate, diffDias, DEFAULT_COMMISSION_CONFIG } = require('./commissionEngine');
 const { congelarTasaCohorte, procesarPagoFactura, normalizeCustomerKey } = require('./facturaCommissionOps');
 const { vendedorDelCarnetEnFecha, tieneTraspasos } = require('./traspasoReglas');
+const { getAccessToken, listInvoicePayments } = require('./zohoApi');
+
+async function consultarPagosWebhook(invoiceId, organizationId) {
+    const snap = await admin.firestore().doc('zoho_secure/creds').get();
+    const creds = snap.data() || {};
+    const accessToken = await getAccessToken(creds);
+    return listInvoicePayments({ accessToken, organizationId, dataCenter: creds.dataCenter, invoiceId });
+}
+
+async function sincronizarPagosCobranza({ invoice, appConfig, opts, vendedor, facturaData, existingData, targetRef }) {
+    if (!vendedor || facturaData.recuperada || existingData?.esReposicion || !facturaData.periodoCohorte
+        || configDelVendedor(vendedor.data, facturaData.periodoCohorte).cobranzaDirecta?.activo !== true) return;
+    const id = facturaData.zohoInvoiceId;
+    if (!id || invoice.currency_code !== 'USD' || ['draft', 'void'].includes(invoice.status)) return;
+
+    const anterior = existingData?.pagosCobranzaConsultadosEn?.toMillis?.() || 0;
+    const consultadosEn = admin.firestore.Timestamp.now();
+    const cambios = !existingData || facturaData.balance !== existingData.balance
+        || facturaData.monto !== existingData.monto || facturaData.estado !== existingData.estado;
+    const teniaPagos = (existingData?.pagosCobranza || []).length > 0;
+    const tieneMovimientos = facturaData.estado === 'pagada' || facturaData.balance < facturaData.monto;
+    if (!teniaPagos && !tieneMovimientos) return;
+    if (opts.fetchInvoicePayments && !cambios && consultadosEn.toMillis() - anterior < 24 * 60 * 60 * 1000) return;
+
+    try {
+        const pagos = opts.fetchInvoicePayments
+            ? await opts.fetchInvoicePayments(id)
+            : await consultarPagosWebhook(id, appConfig.zohoOrgIdLacteoca);
+        if (!pagos) return; // tope de la conciliación: se reintenta en la próxima pasada
+        const pagosCobranza = pagos.flatMap(pago => {
+            const aplicacionId = pago.invoice_payment_id || pago.payment_id;
+            const fecha = String(pago.date || '');
+            const monto = Number(pago.amount);
+            if (!aplicacionId || !/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !(monto > 0) || !Number.isFinite(monto)) return [];
+            return [{ id: `${id}:${aplicacionId}`, fecha, monto }];
+        });
+        await admin.firestore().runTransaction(async tx => {
+            const actual = (await tx.get(targetRef)).data();
+            if (!actual || actual.vendedorId !== vendedor.id || actual.zohoInvoiceId !== id
+                || (actual.pagosCobranzaConsultadosEn?.toMillis?.() || 0) >= consultadosEn.toMillis()) return;
+            tx.update(targetRef, { pagosCobranza, pagosCobranzaConsultadosEn: consultadosEn });
+        });
+    } catch (e) {
+        // Las facturas siguen conciliándose. Ante un error conservamos el último
+        // detalle verificado, sin sustituirlo por el total de la factura.
+        functions.logger.warn('No se pudieron verificar pagos de factura en Zoho', { id, codigo: e.response?.status || e.code || 'error' });
+        if (opts.stats) opts.stats.pagosCobranzaErrores = (opts.stats.pagosCobranzaErrores || 0) + 1;
+    }
+}
 
 const toDate = (value) => {
     if (!value) return null;
@@ -533,6 +582,8 @@ async function upsertFacturaFromZoho(invoice, appConfig, opts = {}) {
         existingData ? facturaData : { ...facturaData, createdAt: admin.firestore.FieldValue.serverTimestamp() },
         { merge: true },
     );
+
+    await sincronizarPagosCobranza({ invoice, appConfig, opts, vendedor, facturaData, existingData, targetRef });
 
     return {
         status: 'ok',

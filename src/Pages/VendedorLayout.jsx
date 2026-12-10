@@ -271,7 +271,7 @@ function EstadoCuentaView({ estados, commConfig = {}, vendedorName = 'Vendedor',
                     <div className="bg-slate-800/40 rounded-lg p-3 mb-3">
                         <p className="text-slate-500 text-[10px] font-bold uppercase tracking-wider mb-1.5">Cómo se calcula</p>
                         <div className="space-y-1 text-xs">
-                            {np.clave !== 'bonos' && <div className="flex justify-between"><span className="text-slate-400">Cobrado en el período</span><span className="text-white font-mono">{money(p.cobradoRegular)}</span></div>}
+                            {np.clave !== 'bonos' && !piezasP.includes('cobranzaDirecta') && <div className="flex justify-between"><span className="text-slate-400">Cobrado en el período</span><span className="text-white font-mono">{money(p.cobradoRegular)}</span></div>}
                             {p.comisionActiva === false ? null : Array.isArray(p.cobrosPorOrigen) ? (
                                 p.cobrosPorOrigen.map(g => (
                                     <div key={g.mes} className="flex justify-between gap-2">
@@ -294,7 +294,7 @@ function EstadoCuentaView({ estados, commConfig = {}, vendedorName = 'Vendedor',
                                 <div className="flex justify-between"><span className="text-slate-400">Bono Anaquel ({p.bonoAnaquelRate}%)</span><span className="text-emerald-400 font-mono">+{money(p.bonoAnaquelMonto)}</span></div>
                             )}
                             {/* Bonos en USD (constructor por bloques): se muestran aunque estén en $0, con lo que falta. */}
-                            {(p.bloques || []).filter(b => ['bonoNivel', 'bonoCrecimiento', 'bonoNivelFood', 'bonoCrecimientoFood'].includes(b.id) || (b.id === 'bonoActivacion' && p.bonoActivacionUSDMonto > 0)).map(b => (
+                            {(p.bloques || []).filter(b => ['gestionCobranza', 'puntualidadCobranza', 'bonoNivel', 'bonoCrecimiento', 'bonoNivelFood', 'bonoCrecimientoFood'].includes(b.id) || (b.id === 'bonoActivacion' && p.bonoActivacionUSDMonto > 0)).map(b => (
                                 <div key={b.id} className="flex justify-between gap-2"><span className="text-slate-400">{b.nombre}{b.detalle ? ` (${b.detalle})` : ''}</span><span className={`font-mono ${b.monto > 0 ? 'text-emerald-400' : 'text-slate-500'}`}>+{money(b.monto)}</span></div>
                             ))}
                             {p.comisionFoodMonto > 0 && (

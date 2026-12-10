@@ -127,7 +127,9 @@ export function bonoCrecimientoPara(cfg = {}, unidades = 0, previo = null, { med
 export const tieneComisionPct = (cfg = {}) => cfg.comisionActiva !== false;
 
 /** Unidades con que se mide el período. */
-export const baseDeUnidades = (cfg = {}) => (cfg.baseUnidades === 'cobradas' ? 'cobradas' : 'facturadas');
+export const tieneCobranzaDirecta = (cfg = {}) => cfg.cobranzaDirecta?.activo === true;
+
+export const baseDeUnidades = (cfg = {}) => (!tieneCobranzaDirecta(cfg) && cfg.baseUnidades === 'cobradas' ? 'cobradas' : 'facturadas');
 
 const pct = (v) => `${String(Math.round(num(v) * 100) / 100).replace('.', ',')} %`;
 const usd = (v) => `$${Math.round(num(v) * 100) / 100}`;
@@ -151,6 +153,11 @@ export function bloquesDeEsquema(cfg = {}) {
             if (cfg.bajaActiva !== false && num(cfg.bajaRate) > 0) partes.unshift(`${cfg.bajaLabel || 'Baja'} ${pct(cfg.bajaRate)}`);
             out.push({ id: 'comision', nombre: 'Comisión por niveles', resumen: `${partes.join(' · ')} (sobre lo cobrado)` });
         }
+    }
+    if (tieneCobranzaDirecta(cfg)) {
+        const c = cfg.cobranzaDirecta;
+        out.push({ id: 'gestionCobranza', nombre: 'Gestión de cobranza', resumen: `${pct(c.gestionPct)} de los pagos recibidos` });
+        out.push({ id: 'puntualidadCobranza', nombre: 'Puntualidad de cobranza', resumen: `${pct(c.puntualidadPct)} de los pagos recibidos hasta el vencimiento` });
     }
     const esc = escalonesBonoNivel(cfg, { meta: num(cfg.metaMensual) });
     if (esc.length) out.push({ id: 'bonoNivel', nombre: 'Bono por escalones', resumen: esc.map(e => `${e.porPct ? `${e.minPct} %` : `${e.umbral} uds`} → ${usd(e.monto)}`).join(' · ') + ' (solo el más alto)' });

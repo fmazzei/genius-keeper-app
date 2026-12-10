@@ -83,6 +83,16 @@ export function tableroPlan(cfgRaw = {}, fila = null, extra = {}) {
                 T(id, { ganado: base, estado: 'siempre', cuenta: 'fijo', progreso: 'Seguro, pase lo que pase', siguiente: 'Se paga por quincenas.' });
                 break;
             }
+            case 'cobranzaDirecta': {
+                const c = f.cobranzaDirecta || {};
+                const { gestionPct, puntualidadPct } = cfg.cobranzaDirecta;
+                T(id, { id: 'gestionCobranza', nombre: 'Gestión de cobranza', ganado: num(c.gestion),
+                    regla: `${fmtPct(gestionPct)} de lo cobrado`, progreso: `${fmtUsd(c.total)} cobrados`, estado: 'siempre' });
+                T(id, { id: 'puntualidadCobranza', nombre: 'Puntualidad de cobranza', ganado: num(c.puntualidad),
+                    regla: `${fmtPct(puntualidadPct)} de lo cobrado a tiempo`,
+                    progreso: `${fmtUsd(c.puntual)} cobrados hasta el vencimiento`, estado: 'siempre' });
+                break;
+            }
             case 'comisionFija': {
                 const tasa = num(cfg.tasaFija);
                 T(id, {
@@ -233,8 +243,12 @@ export function tableroPlan(cfgRaw = {}, fila = null, extra = {}) {
     }
 
     // Lo que ganaría al cumplir su meta y lo más que puede ganar (mismo simulador del constructor).
-    const sim = simularEsquema(cfg);
-    const techo = simularEsquema(cfg, { pctMeta: 150, pctKg: 150 });
+    const cobros = num(f.cobranzaDirecta?.total);
+    const aTiempoPct = cobros > 0 ? num(f.cobranzaDirecta?.puntual) / cobros * 100 : 0;
+    const sim = simularEsquema(cfg, { cobrosUSD: cobros, aTiempoPct: activas.includes('cobranzaDirecta') ? aTiempoPct : 100 });
+    const techo = simularEsquema(cfg, { pctMeta: 150, pctKg: 150, ...(
+        activas.includes('cobranzaDirecta') ? { cobrosUSD: cobros, aTiempoPct } : {}
+    ) });
     const fijo = tarjetas.find(t => t.id === 'fijo');
     const variables = tarjetas.filter(t => t.id !== 'fijo');
     const ganado = fila ? num(f.devengadoComision) : 0;

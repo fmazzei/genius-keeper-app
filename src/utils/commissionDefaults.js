@@ -48,6 +48,7 @@ export const DEFAULT_COMMISSION_CONFIG = {
     metaKgFoodservice:       0,    // kg de queso foodservice al mes (0 = sin meta)
     // BLOQUES (constructor de remuneración, 3-nov-2026; ver bloquesRemuneracion.js).
     comisionActiva:      true,          // false = sin comisión % (solo fijo y/o bonos en USD)
+    cobranzaDirecta:    null,          // {activo, gestionPct, puntualidadPct}: pagos recibidos de Zoho.
     baseUnidades:        'facturadas',  // 'cobradas' = unidades de facturas cobradas en el período
     bonoNivel:           null,          // {activo, escalones:[{etiqueta, minUnidades|minPct, montoUSD}]}
     bonoActivacionUSD:   0,             // Bono Activación en USD × semanas logradas ÷ semanas (además del %)
