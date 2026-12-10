@@ -114,6 +114,12 @@ service cloud.firestore {
       allow update: if isMaster() || (request.auth != null && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']));
       allow delete: if isMaster();
+      match /preferencias/agenda {
+        allow get: if isAuthenticated() && request.auth.uid == userId;
+        allow create, update: if isAuthenticated() && request.auth.uid == userId && isVendedor()
+          && get(/databases/$(database)/documents/users_metadata/$(userId)).data.agendaComercial == true
+          && request.resource.data.keys().hasOnly(['fijada']) && request.resource.data.fijada is bool;
+      }
       match /authenticators/{authenticatorId} {
         allow read, write: if request.auth.uid == userId;
       }
