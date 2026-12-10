@@ -21,6 +21,13 @@
 
 export const NOVEDADES = [
     {
+        id: '2026-12-09-comision-por-cobranza',
+        fecha: '2026-12-09',
+        roles: ['master'],
+        titulo: 'Comisión por cobranza separada de los bonos',
+        resumen: 'En el Constructor, la nueva pieza calcula la gestión sobre cada pago registrado en Zoho y la puntualidad sobre los pagos dentro del plazo, incluidos los abonos. Antes, la comisión seguía el esquema del mes en que se emitió la factura. El perfil del vendedor y la liquidación muestran ambos importes por separado. Los bonos siguen midiendo las unidades facturadas.',
+    },
+    {
         id: '2026-11-25-liquidacion-mes-congelado',
         fecha: '2026-11-25',
         roles: ['master', 'administrador'],
