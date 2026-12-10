@@ -30,8 +30,8 @@ const ESTADO_STYLE = {
     rechazado:  { label: 'Rechazado',     color: 'text-red-400',     bg: 'bg-red-500/10',     border: 'border-red-500/30'     },
 };
 
-const MisPedidosView = ({ vendedorId, vendedorName }) => {
-    const [tab, setTab]             = useState('confirmar');
+const MisPedidosView = ({ vendedorId, vendedorName, pedidoInicialId = null }) => {
+    const [tab, setTab]             = useState(pedidoInicialId ? 'pedido' : 'confirmar');
     const [pedidos, setPedidos]     = useState([]);
     const [loading, setLoading]     = useState(true);
     const [error, setError]         = useState('');
@@ -67,7 +67,7 @@ const MisPedidosView = ({ vendedorId, vendedorName }) => {
         } finally {
             setLoading(false);
         }
-    }, [vendedorId]);
+    }, [vendedorId, pedidoInicialId]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -80,7 +80,8 @@ const MisPedidosView = ({ vendedorId, vendedorName }) => {
     });
     const mes = pedidos;
 
-    const currentList = tab === 'confirmar' ? pendientes : tab === 'semana' ? semana : mes;
+    const currentList = tab === 'pedido' ? pedidos.filter(p => p.id === pedidoInicialId)
+        : tab === 'confirmar' ? pendientes : tab === 'semana' ? semana : mes.filter(p => (p.createdAt?.toDate?.() || new Date(0)) >= startOfMonth());
 
     const updateEstado = async (pedidoId, estado, cantidadFinal = null) => {
         setActionId(pedidoId);
@@ -132,6 +133,7 @@ const MisPedidosView = ({ vendedorId, vendedorName }) => {
     };
 
     const TABS = [
+        ...(pedidoInicialId ? [{ id: 'pedido', label: 'Este pedido', count: null }] : []),
         { id: 'confirmar', label: 'Por confirmar', count: pendientes.length },
         { id: 'semana',    label: 'Esta semana',   count: null },
         { id: 'mes',       label: 'Este mes',       count: null },
@@ -182,7 +184,7 @@ const MisPedidosView = ({ vendedorId, vendedorName }) => {
                     <div className="flex flex-col items-center justify-center gap-3 pt-16 text-center">
                         <ClipboardList size={48} className="text-slate-700" />
                         <p className="text-slate-400 font-medium">
-                            {tab === 'confirmar' ? 'Sin pedidos por confirmar' : 'Sin pedidos en este período'}
+                            {tab === 'pedido' ? 'Pedido no disponible' : tab === 'confirmar' ? 'Sin pedidos por confirmar' : 'Sin pedidos en este período'}
                         </p>
                         <p className="text-slate-600 text-xs">
                             Los pedidos aparecen cuando un mercaderista los registra en un PDV.

@@ -19,7 +19,7 @@ import {
     LogOut, TrendingUp, CheckCircle, AlertCircle,
     Clock, Loader, Target, Trash2, Briefcase,
     ClipboardList, Receipt, Store, Warehouse, X, RefreshCw, FilePlus,
-    ChevronLeft, ChevronRight, Wallet, Download, Award, Handshake, Bot,
+    ChevronLeft, ChevronRight, Wallet, Download, Award, Handshake, Bot, CalendarDays,
 } from 'lucide-react';
 import AvisoDetalleSheet from '@/Components/AvisoDetalleSheet.jsx';
 import EstadoCuentaDoc from '@/Components/EstadoCuentaDoc.jsx';
@@ -55,6 +55,10 @@ import { useAppConfig } from '@/context/AppConfigContext.tsx';
 import { fmtVence } from '@/utils/fechaCorta.js';
 import { useAvisosVigilante, textoAviso } from '@/hooks/useAvisosVigilante.js';
 import ActivarAvisos from '@/Components/ActivarAvisos.jsx';
+import AgendaPedidos, { VistaAgendaInicio } from '@/Components/AgendaPedidos.jsx';
+import { usePreferenciaAgenda } from '@/hooks/usePreferenciaAgenda.js';
+import { usePedidosVendedor } from '@/hooks/usePedidosVendedor.js';
+import { pedidoPendiente, pedidosParaAgenda } from '@/utils/agendaPedidos.js';
 import GestionVentaView from '@/Components/GestionVentaView.jsx';
 import { useColorBarraEstado } from '@/utils/colorBarraEstado.js';
 
@@ -773,7 +777,14 @@ const VendedorLayout = ({ user, onLogout }) => {
         return [...notifs, ...alertas];
     }, [campana.notifications, alertas]);
     const [loadingAlertas, setLoadingAlertas]         = useState(false);
-    const [pedidosPendientesCount, setPedidosPendientesCount] = useState(0);
+    const { pedidos: pedidosAgenda, error: errorPedidosAgenda } = usePedidosVendedor(user.uid);
+    const pedidosPendientesCount = (pedidosAgenda || []).filter(pedidoPendiente).length;
+    const [agendaSeccion, setAgendaSeccion] = useState('hoy');
+    const [pedidoDesdeAgenda, setPedidoDesdeAgenda] = useState(null);
+    const agendaHabilitada = vendedor.uid === user.uid && vendedor.agendaComercial === true;
+    const preferenciaAgenda = usePreferenciaAgenda(user.uid, agendaHabilitada);
+    const pedidosResumen = pedidosParaAgenda(agendaHabilitada ? pedidosAgenda || [] : []);
+
     const [showNuevaFactura, setShowNuevaFactura]     = useState(false);
 
     // ── SEGUIDOR ──────────────────────────────────────────────────────────────
@@ -784,6 +795,14 @@ const VendedorLayout = ({ user, onLogout }) => {
     const [segGran, setSegGran]     = useState('semana');
     const [segOffset, setSegOffset] = useState(0);
     const segRango = useMemo(() => periodoRango(segGran, segOffset), [segGran, segOffset]);
+    const semanaAgenda = useMemo(() => periodoRango('semana'), [pedidosAgenda]);
+    const facturadasSemana = useMemo(() => carteraFacturas
+        .filter(f => {
+            if (!cuentaEnCartera(f) || f.recuperada || f.categoria === 'foodservice') return false;
+            const fecha = fechaCalendario(f.fecha);
+            return fecha && fecha >= semanaAgenda.desde && fecha < semanaAgenda.hasta;
+        })
+        .reduce((total, f) => total + (Number(f.unidades) || 0), 0), [carteraFacturas, semanaAgenda]);
     const seguidor = useMemo(() => computeSeguidor({
         cartera:  carteraPosList,
         visitas:  carteraVisitas,
@@ -977,7 +996,7 @@ const VendedorLayout = ({ user, onLogout }) => {
                 const periodoLabel = per.corto ? `${per.periodoLabel} · período corto, meta en proporción` : per.periodoLabel;
 
                 setCommConfig(cfg);
-                const vendedorObj = { uid: user.uid, nombre, metaMensual, reporterId, mesArranque, antesDeIngreso, sinIngreso, ingreso, separaFood: per.separaFood, metaKg: per.metaKg || 0 };
+                const vendedorObj = { uid: user.uid, agendaComercial: meta.agendaComercial === true, nombre, metaMensual, reporterId, mesArranque, antesDeIngreso, sinIngreso, ingreso, separaFood: per.separaFood, metaKg: per.metaKg || 0 };
                 setVendedor(vendedorObj);
 
                 const now       = new Date();
@@ -1425,26 +1444,21 @@ const VendedorLayout = ({ user, onLogout }) => {
         return () => clearTimeout(timeoutId);
     }, [user?.uid, reloadKey]);
 
-    // ── Live badge: pedidos verbales pendientes de confirmar/rechazar ──
-    useEffect(() => {
-        if (!user?.uid) return;
-        const unsub = onSnapshot(
-            query(collection(db, 'pedidos_mercaderista'), where('vendedorId', '==', user.uid)),
-            (snap) => {
-                const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                setPedidosPendientesCount(
-                    docs.filter(p => p.estado === 'pendiente' || p.estado === 'hold').length
-                );
-            },
-            (e) => console.warn('pedidos_mercaderista listener error:', e)
-        );
-        return () => unsub();
-    }, [user?.uid]);
-
     const navigate = (view) => {
+        setPedidoDesdeAgenda(null);
         if (view === 'despacho') { setSubView('pos_list'); setCurrentView('despacho'); return; }
         if (view === 'pedido')   { setSubView('tomar_pedido'); setCurrentView('despacho'); return; }
         setCurrentView(view);
+        setSubView(null);
+    };
+
+    const abrirAgenda = (seccion = 'hoy') => {
+        setAgendaSeccion(seccion);
+        navigate('gestion');
+    };
+    const abrirPedidoAgenda = (id) => {
+        setPedidoDesdeAgenda(id);
+        setCurrentView('pedidos');
         setSubView(null);
     };
 
@@ -1452,7 +1466,7 @@ const VendedorLayout = ({ user, onLogout }) => {
         { id: 'home',    label: 'Inicio',   Icon: Home      },
         // Gestión de venta (13-oct): registrar visitas/llamadas para vender y el
         // plan de la semana. Va segunda: es su trabajo principal.
-        { id: 'gestion', label: 'Gestión',  Icon: Handshake },
+        { id: 'gestion', label: agendaHabilitada ? 'Agenda' : 'Gestión', Icon: agendaHabilitada ? CalendarDays : Handshake },
         { id: 'cartera', label: 'Cartera',  Icon: Briefcase },
         ...(modules.pedidosVendedor  !== false ? [{ id: 'pedidos',  label: 'Pedidos',  Icon: ClipboardList, badgeCount: pedidosPendientesCount }] : []),
         ...(modules.facturasVendedor !== false ? [{ id: 'facturas', label: 'Facturas', Icon: Receipt       }] : []),
@@ -1490,6 +1504,7 @@ const VendedorLayout = ({ user, onLogout }) => {
                         vendedor={vendedor}
                         theme="dark"
                         loadError={loadError}
+                        onVerAgenda={agendaHabilitada ? () => abrirAgenda('hoy') : undefined}
                         onBack={() => { setCurrentView('home'); setSubView(null); }}
                     />
                 );
@@ -1497,8 +1512,13 @@ const VendedorLayout = ({ user, onLogout }) => {
         }
 
         if (currentView === 'gestion') {
-            return <GestionVentaView uid={user.uid} nombreVendedor={vendedor.nombre} facturas={carteraFacturas} commConfig={commConfig}
+            const gestion = <GestionVentaView uid={user.uid} nombreVendedor={vendedor.nombre} facturas={carteraFacturas} commConfig={commConfig}
                 periodStart={computeMetaMensual({ fechaIngreso: vendedor.ingreso, commissionConfig: commConfig }).periodStart} />;
+            return agendaHabilitada ? <AgendaPedidos seccion={agendaSeccion} elegirSeccion={setAgendaSeccion}
+                abrirCartera={() => navigate('cartera')} abrirAlertas={() => navigate('alertas')}
+                abrirPedido={abrirPedidoAgenda} nuevoPedido={() => navigate('pedido')}
+                agenda={pedidosResumen} preferencia={preferenciaAgenda} listaCargada={pedidosAgenda != null}
+                errorPedidos={errorPedidosAgenda} planSemanal={gestion} /> : gestion;
         }
 
         if (currentView === 'cartera') {
@@ -1509,12 +1529,14 @@ const VendedorLayout = ({ user, onLogout }) => {
             return (
                 <div className="flex-1 flex flex-col overflow-hidden">
                     <div className="px-4 pt-3 shrink-0">
+                        {pedidoDesdeAgenda && <button type="button" onClick={() => abrirAgenda(agendaSeccion)}
+                            className="mb-3 flex items-center gap-1 text-sm font-bold text-slate-300"><ChevronLeft size={16} /> Volver a Agenda</button>}
                         <button onClick={() => navigate('pedido')}
                             className="w-full flex items-center justify-center gap-2 bg-emerald-600 active:bg-emerald-500 text-white font-black py-3 rounded-xl text-sm">
                             <ClipboardList size={17} /> Nuevo pedido
                         </button>
                     </div>
-                    <MisPedidosView vendedorId={user.uid} vendedorName={vendedor.nombre} />
+                    <MisPedidosView key={pedidoDesdeAgenda || 'lista'} vendedorId={user.uid} vendedorName={vendedor.nombre} pedidoInicialId={pedidoDesdeAgenda} />
                 </div>
             );
         }
@@ -1631,6 +1653,14 @@ const VendedorLayout = ({ user, onLogout }) => {
                         refreshing={loading}
                         className="snap-center shrink-0 w-full h-full flex flex-col overflow-y-auto p-4 pb-24"
                     >
+                        {agendaHabilitada && preferenciaAgenda.fijada && <VistaAgendaInicio {...pedidosResumen}
+                            listaCargada={pedidosAgenda != null} errorPedidos={errorPedidosAgenda}
+                            alerta={alertasCampana[0]?.title}
+                            avance={loading ? 'Cargando facturación…'
+                                : `${facturadasSemana.toLocaleString('es-VE')} tinas retail facturadas`}
+                            abrirPedido={abrirPedidoAgenda} abrirAgenda={() => abrirAgenda('hoy')}
+                            abrirSemana={() => abrirAgenda('semana')} abrirAlertas={() => navigate('alertas')}
+                            preferencia={preferenciaAgenda} />}
                         <SeguidorSemanalView
                             data={seguidor}
                             theme="dark"

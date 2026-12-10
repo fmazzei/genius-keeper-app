@@ -84,7 +84,7 @@ async function findVendedorForPos(pos) {
     return null;
 }
 
-const TomarPedidoForm = ({ posList = [], selectedReporter, vendedor = null, onBack, theme = 'light', loadError = '' }) => {
+const TomarPedidoForm = ({ posList = [], selectedReporter, vendedor = null, onBack, onVerAgenda, theme = 'light', loadError = '' }) => {
     const t = THEME[theme] || THEME.light;
     const [posId, setPosId]         = useState('');
     const [cantidad, setCantidad]   = useState('');
@@ -202,7 +202,7 @@ const TomarPedidoForm = ({ posList = [], selectedReporter, vendedor = null, onBa
                         <>Quedó registrado el pedido de{' '}
                             <strong>{cantidad} {Number(cantidad) === 1 ? 'docena' : 'docenas'}</strong> en{' '}
                             <strong>{selectedPos?.name}</strong>.
-                            Lo verás en tu pestaña <strong>Pedidos</strong> para confirmarlo y enviarlo a ventas.</>
+                            Lo verás en <strong>{onVerAgenda ? 'Agenda' : 'Pedidos'}</strong> para confirmarlo y enviarlo a ventas.</>
                     }
                     {sentMode === 'email' &&
                         <>Se notificó a ventas sobre el pedido de{' '}
@@ -215,6 +215,8 @@ const TomarPedidoForm = ({ posList = [], selectedReporter, vendedor = null, onBa
                         Este PDV no tiene vendedor asignado — el pedido fue enviado directamente a ventas.
                     </p>
                 )}
+                {sentMode === 'self' && onVerAgenda && <button type="button" onClick={onVerAgenda}
+                    className="mt-2 rounded-xl bg-[#FFD600] px-8 py-3 font-bold text-slate-950">Ver en Agenda</button>}
                 <button
                     onClick={() => { setSentMode(null); setPosId(''); setCantidad(''); }}
                     className="mt-2 bg-emerald-600 text-white font-bold py-3 px-8 rounded-xl"
@@ -316,7 +318,7 @@ const TomarPedidoForm = ({ posList = [], selectedReporter, vendedor = null, onBa
 
                 <p className={`text-xs text-center ${t.footer}`}>
                     {vendedor?.uid
-                        ? 'El pedido quedará en tu pestaña "Pedidos" para confirmarlo y enviarlo a ventas.'
+                        ? 'El pedido quedará disponible para confirmarlo y enviarlo a ventas.'
                         : 'El pedido se notificará al vendedor asignado para su confirmación.'}
                 </p>
             </form>
