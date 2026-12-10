@@ -714,7 +714,7 @@ function AlertasView({ alertas, loadingAlertas, onDelete, uid, avisosVig = [], o
 
 // ─── Main Layout ──────────────────────────────────────────────────────────────
 
-const VendedorLayout = ({ user, onLogout, entradaAgenda = null }) => {
+const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | null} */ (null) }) => {
     useColorBarraEstado('#0f172a');
     const { role } = useAuth();
     const { getModulesForRole, ourProductWeight_g } = useAppConfig();
