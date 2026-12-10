@@ -27,6 +27,13 @@ __export(novedades_exports, {
 module.exports = __toCommonJS(novedades_exports);
 var NOVEDADES = [
   {
+    id: "2026-12-09-comision-por-cobranza",
+    fecha: "2026-12-09",
+    roles: ["master"],
+    titulo: "Comisi\xF3n por cobranza separada de los bonos",
+    resumen: "En el Constructor, la nueva pieza calcula la gesti\xF3n sobre cada pago registrado en Zoho y la puntualidad sobre los pagos dentro del plazo, incluidos los abonos. Antes, la comisi\xF3n segu\xEDa el esquema del mes en que se emiti\xF3 la factura. El perfil del vendedor y la liquidaci\xF3n muestran ambos importes por separado. Los bonos siguen midiendo las unidades facturadas."
+  },
+  {
     id: "2026-11-25-liquidacion-mes-congelado",
     fecha: "2026-11-25",
     roles: ["master", "administrador"],
