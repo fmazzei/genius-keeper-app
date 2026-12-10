@@ -1,0 +1,82 @@
+name: Llevar MCP ChatGPT a Cloud Run
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: mcp-chatgpt-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preparar_revision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: mcp-chatgpt-production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Preparar código y validar configuración
+        env:
+          CHATGPT_MCP_PROJECT: geniuskeeper-36553
+          PROJECT_NUMBER: ${{ vars.MCP_CHATGPT_PROJECT_NUMBER }}
+          CHATGPT_MCP_ISSUER: ${{ vars.MCP_CHATGPT_ISSUER }}
+          CHATGPT_MCP_CLIENT_ID: ${{ vars.MCP_CHATGPT_CLIENT_ID }}
+          CHATGPT_MCP_SUBJECTS: ${{ secrets.MCP_CHATGPT_SUBJECTS }}
+        run: |
+          set -euo pipefail
+          [[ "$PROJECT_NUMBER" =~ ^[0-9]{6,20}$ ]]
+          export CHATGPT_MCP_RESOURCE="https://mcp-chatgpt-${PROJECT_NUMBER}.us-central1.run.app/mcp"
+          npm ci --prefix functions --no-audit --no-fund
+          node <<'NODE'
+          const fs = require("node:fs");
+          const { cargarConfiguracion } = require("./functions/handlers/mcpChatgpt");
+          const variables = Object.fromEntries([
+            "CHATGPT_MCP_PROJECT", "CHATGPT_MCP_RESOURCE", "CHATGPT_MCP_ISSUER",
+            "CHATGPT_MCP_CLIENT_ID", "CHATGPT_MCP_SUBJECTS",
+          ].map(k => [k, process.env[k] || "{}"]));
+          cargarConfiguracion(variables);
+          fs.writeFileSync(process.env.RUNNER_TEMP + "/mcp-env.json", JSON.stringify(variables), { mode: 0o600 });
+          NODE
+          stage="$RUNNER_TEMP/mcp-chatgpt"
+          mkdir -p "$stage/handlers/generado"
+          cp functions/chatgptIndex.js functions/package.json functions/package-lock.json "$stage/"
+          cp functions/handlers/{mcpServer,mcpChatgptPolicy,mcpChatgpt,simulador,zohoApi}.js "$stage/handlers/"
+          cp functions/handlers/generado/simuladorDatos.cjs "$stage/handlers/generado/"
+          npm pkg set --prefix "$stage" 'scripts.start=node chatgptIndex.js'
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.MCP_CHATGPT_WIF_PROVIDER }}
+          service_account: mcp-chatgpt-deploy@geniuskeeper-36553.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Crear revisión del servicio MCP ChatGPT
+        run: |
+          set -euo pipefail
+          project=geniuskeeper-36553
+          region=us-central1
+          service=mcp-chatgpt
+          previous=$(gcloud run services list --project "$project" --region "$region" \
+            --filter="metadata.name=$service" --format='value(metadata.name)')
+          traffic=()
+          if [[ -n "$previous" ]]; then traffic=(--no-traffic); fi
+          gcloud run deploy "$service" --project "$project" --region "$region" \
+            --source "$RUNNER_TEMP/mcp-chatgpt" \
+            --service-account "mcp-chatgpt@$project.iam.gserviceaccount.com" \
+            --build-service-account "projects/$project/serviceAccounts/mcp-chatgpt-build@$project.iam.gserviceaccount.com" \
+            --env-vars-file "$RUNNER_TEMP/mcp-env.json" \
+            --ingress all --min-instances 0 --max-instances 3 --cpu 1 --memory 512Mi \
+            --timeout 90s --concurrency 16 "${traffic[@]}" --quiet
+
+      - name: Limpiar configuración temporal
+        if: always()
+        run: rm -f "$RUNNER_TEMP/mcp-env.json"

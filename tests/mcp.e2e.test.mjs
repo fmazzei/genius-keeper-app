@@ -15,6 +15,11 @@ const require = createRequire(new URL('../functions/package.json', import.meta.u
 process.env.MCP_API_KEY = 'clave-de-prueba-0123456789-abcdefghijklmnopqrstuvwxyz';
 process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-gk-mcp';
 
+if (!process.env.GCLOUD_PROJECT.startsWith('demo-')
+    || !process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    throw new Error('Esta prueba requiere emuladores de Firestore y Auth y un proyecto demo-.');
+}
+
 const admin = require('firebase-admin');
 admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT });
 const express = require('express');
@@ -251,14 +256,17 @@ ok(r.status === 404, `/.well-known/... → ${r.status}`);
 // Un sondeo GET sin clave: 405, no 401.
 r = await fetch(url);
 ok(r.status === 405, `GET sin clave → ${r.status}`);
-// Diagnóstico: huella de la clave del servidor y rechazos con su motivo.
+// Diagnóstico administrativo y bitácora heredada.
 r = await fetch(`${url}estado`);
+ok(r.status === 404, '/estado sin clave no publica diagnóstico');
+r = await fetch(`${url}estado`, { headers: { 'X-API-Key': process.env.MCP_API_KEY } });
 const est = await r.json();
-ok(r.status === 200 && est.claveConfigurada === true && /^[0-9a-f]{8}$/.test(est.huellaClaveServidor) && !JSON.stringify(est).includes(process.env.MCP_API_KEY),
-    `/estado: huella ${est.huellaClaveServidor}, sin la clave`);
-const motivos = (est.ultimosRechazos || []).map(x => x.motivo);
+ok(r.status === 200 && Object.keys(est).join() === 'claveConfigurada' && est.claveConfigurada === true,
+    '/estado con clave solo informa disponibilidad');
+const rechazos = await db.collection('mcp_rechazos').get();
+const motivos = rechazos.docs.map(doc => doc.get('motivo'));
 ok(motivos.includes('sin_encabezado') && motivos.includes('clave_incorrecta') && motivos.includes('clave_en_url_ya_no_se_acepta'),
-    `rechazos con motivo: ${[...new Set(motivos)].join(', ')}`);
+    'la bitácora conserva los motivos heredados');
 
 await client.close(); srv.close();
 console.log(fallos ? `\n${fallos} verificación(es) fallaron` : '\nTodas las verificaciones en verde');
