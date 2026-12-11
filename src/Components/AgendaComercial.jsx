@@ -1,15 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Pin, PinOff, Plus, Truck, Users, Warehouse, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Bell, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Pin, PinOff, Plus, Truck, Users, Warehouse } from 'lucide-react';
 import {
     ETAPAS_CAPTACION, RESULTADOS_VISITA, TIPOS_VISITA, fechaComercial, hoyComercial, moverDia,
     ordenarAgenda, resumenAgendaComercial, semanaComercial,
 } from '@/utils/agendaComercial.js';
 import { pedidoPendiente } from '@/utils/agendaPedidos.js';
+import { buscarDestinosAgenda, esRazonAgenda } from '@/utils/programarAgenda.js';
+import ModalAgenda from '@/Components/ModalAgenda.jsx';
+import ProgramarRuta from '@/Components/ProgramarRuta.jsx';
 
 const tarjeta = 'rounded-2xl border border-slate-800 bg-slate-900';
 const boton = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-sm font-bold text-white disabled:opacity-50';
 const principal = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#FFD600] px-3 py-2 text-sm font-black text-slate-950 disabled:opacity-50';
-const campo = 'w-full min-w-0 rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-2 text-base text-white';
+const campo = 'w-full max-w-full min-w-0 rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-2 text-base text-white';
 const sPlural = (n, singular, plural) => n + ' ' + (n === 1 ? singular : plural);
 const numero = n => n.toLocaleString('es-VE', { maximumFractionDigits: 2 });
 
@@ -107,7 +110,7 @@ function FilaVisita({ visita, abrir, mostrarFecha = false }) {
         <span className="min-w-0 flex-1">
             <span className="block font-bold text-white break-words">{visita.clienteNombre}</span>
             {visita.zona && <span className="block text-sm text-slate-300">{visita.zona}</span>}
-            <span className="mt-1 flex flex-wrap gap-1"><Chip>{visita.tipo}</Chip><Chip>{visita.resultado || 'Programada'}</Chip></span>
+            <span className="mt-1 flex flex-wrap gap-1">{esRazonAgenda(visita.clienteId) && <Chip>Razón social</Chip>}<Chip>{visita.tipo}</Chip><Chip>{visita.resultado || 'Programada'}</Chip></span>
         </span>
         <ChevronRight className="shrink-0 text-slate-400" size={17} />
     </button>;
@@ -134,46 +137,10 @@ function Selector({ titulo, nombre, opciones, valor, requerido = false }) {
     </select></Campo>;
 }
 function Cita({ fecha, hora, prefijo = '' }) {
-    return <div className="grid grid-cols-2 gap-2">
-        <Campo titulo="Fecha"><input className={campo} name={prefijo + 'fecha'} type="date" defaultValue={fecha} required /></Campo>
-        <Campo titulo="Hora"><input className={campo} name={prefijo + 'hora'} type="time" defaultValue={hora} required /></Campo>
+    return <div className="grid gap-2 sm:grid-cols-2">
+        <Campo titulo="Fecha"><input className={campo + " block appearance-none [color-scheme:dark]"} name={prefijo + 'fecha'} type="date" defaultValue={fecha} required /></Campo>
+        <Campo titulo="Hora"><input className={campo + " block appearance-none [color-scheme:dark]"} name={prefijo + 'hora'} type="time" defaultValue={hora} required /></Campo>
     </div>;
-}
-function ModalAgenda({ titulo, cerrar, guardar, children }) {
-    const ref = useRef(null);
-    const ocupada = useRef(false);
-    const [enviando, setEnviando] = useState(false);
-    const [error, setError] = useState('');
-    useEffect(() => {
-        const dialogo = ref.current;
-        dialogo.showModal();
-        return () => dialogo.close();
-    }, []);
-    const enviar = async e => {
-        e.preventDefault();
-        if (ocupada.current) return;
-        ocupada.current = true;
-        setEnviando(true);
-        setError('');
-        try { await guardar(new FormData(e.currentTarget)); }
-        catch (e) {
-            setError(e?.code ? 'No se pudo guardar. Revisa la conexión y vuelve a intentar.' : e.message);
-            ocupada.current = false;
-            setEnviando(false);
-        }
-    };
-    return <dialog ref={ref} aria-labelledby="agenda-modal-titulo" onCancel={e => { e.preventDefault(); if (!ocupada.current) cerrar(); }}
-        className="max-h-[90dvh] w-[calc(100%-24px)] max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-0 text-white backdrop:bg-black/70">
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-4 py-2">
-            <h2 id="agenda-modal-titulo" className="text-lg font-black break-words">{titulo}</h2>
-            <button type="button" aria-label="Cerrar ventana" className={boton} onClick={cerrar} disabled={enviando}><X size={18} /></button>
-        </div>
-        {guardar ? <form onSubmit={enviar} className="space-y-3 p-4">
-            {children}
-            {error && <p role="alert" className="text-sm text-amber-300">{error}</p>}
-            <button type="submit" className={principal} disabled={enviando}>{enviando ? 'Guardando…' : 'Guardar'}</button>
-        </form> : <div className="space-y-3 p-4">{children}</div>}
-    </dialog>;
 }
 async function comprimirFoto(archivo) {
     if (!archivo?.size) return '';
@@ -234,9 +201,10 @@ export default function AgendaComercial({ agenda, clientes = [], pedidos = [], a
         const visita = agenda.visitas.find(v => v.id === modal.visita?.id) || modal.visita;
         const fichaVisita = visita && (contactos.find(x => x.id === visita.clienteId) || fichaDe(visita));
         if (tipo === 'visita') {
-            const listaPedidos = pedidos.filter(p => p.posId === visita.clienteId && pedidoPendiente(p));
+            const listaPedidos = esRazonAgenda(visita.clienteId) ? [] : pedidos.filter(p => p.posId === visita.clienteId && pedidoPendiente(p));
             return <ModalAgenda key={tipo} titulo={visita.clienteNombre} cerrar={cerrar}>
                 <p className="text-sm text-slate-300"><HoraFecha visita={visita} /> · {visita.tipo}{visita.zona && ' · ' + visita.zona}</p>
+                {esRazonAgenda(visita.clienteId) && <p className="text-sm text-slate-300">Razón social{!visita.zona && ' · Sede por confirmar'}</p>}
                 <p>{visita.objetivo}</p><Chip>{visita.resultado || 'Programada'}</Chip>
                 {visita.nota && <p className="whitespace-pre-wrap text-sm">{visita.nota}</p>}
                 <div className="flex gap-2 flex-wrap">
@@ -253,22 +221,33 @@ export default function AgendaComercial({ agenda, clientes = [], pedidos = [], a
         }
         if (tipo === 'programar') {
             const fijo = c || fichaVisita;
-            const elegir = [['', 'Selecciona un establecimiento'], ...contactos.map(x => [x.id, x.nombre + (x.zona ? ' · ' + x.zona : '')])];
+            if (!fijo) return <ProgramarRuta key="ruta-multiple" destinos={contactos} fechaInicial={fecha}
+                visitas={agenda.visitas} cerrar={cerrar} guardar={async registros => {
+                    await agenda.guardarVisitas(registros);
+                    setAviso(registros.length === 1 ? 'Visita añadida a la ruta.' : registros.length + ' visitas añadidas a la ruta.');
+                    const primero = registros.find(r => r.fecha === fecha) || [...registros].sort(ordenarAgenda)[0];
+                    elegirFecha(primero.fecha);
+                    cerrar();
+                    navegar('ruta');
+                }} />;
             return <ModalAgenda key={tipo} titulo={visita ? 'Reprogramar visita' : 'Programar visita'} cerrar={cerrar}
                 guardar={async datos => {
-                    const cliente = fijo || contactos.find(x => x.id === datos.get('cliente'));
-                    if (!cliente) throw new Error('Selecciona un cliente o prospecto.');
                     const campos = {
                         tipo: limpiar(datos, 'tipo'), fecha: limpiar(datos, 'fecha'), hora: limpiar(datos, 'hora'),
                         objetivo: limpiar(datos, 'objetivo'),
                     };
-                    await guardar(visita ? campos : { clase:'visita', ...camposDe(cliente), ...campos, resultado:'', nota:'' }, visita?.id,
+                    await guardar(visita ? campos : {
+                        clase:'visita', ...camposDe(fijo), ...campos,
+                        ...(esRazonAgenda(fijo.id) ? { zona:limpiar(datos, 'sede') } : {}),
+                        resultado:'', nota:'',
+                    }, visita?.id,
                         visita ? 'Visita reprogramada.' : 'Visita añadida a la ruta.');
                     elegirFecha(campos.fecha);
                     navegar('ruta');
                 }}>
-                {fijo ? <p className="font-bold">{fijo.nombre}</p> :
-                    <Selector titulo="Cliente o prospecto" nombre="cliente" valor="" opciones={elegir} requerido />}
+                <p className="font-bold">{fijo.nombre}</p>
+                {esRazonAgenda(fijo.id) && <p className="text-sm text-slate-300">Razón social{visita ? ' · ' + (visita.zona || 'Sede por confirmar') : ''}</p>}
+                {!visita && esRazonAgenda(fijo.id) && <Texto titulo="Sede de oficina (opcional)" nombre="sede" max={100} />}
                 <Selector titulo="Tipo de visita" nombre="tipo" opciones={TIPOS_VISITA} valor={visita?.tipo || (fijo?.etapa ? 'Captación' : 'Venta')} />
                 <Cita fecha={visita?.fecha || fecha} hora={visita?.hora || '09:00'} />
                 <Texto titulo="Objetivo" nombre="objetivo" valor={visita?.objetivo} max={200} multilinea />
@@ -335,19 +314,20 @@ export default function AgendaComercial({ agenda, clientes = [], pedidos = [], a
         const c = contactoFicha;
         const gestiones = agenda.visitas.filter(v => v.clienteId === c.id).sort((a,b) => ordenarAgenda(b,a));
         const notas = agenda.notas.filter(n => n.clienteId === c.id).sort((a,b) => ordenarAgenda(b,a));
-        const deCliente = pedidos.filter(p => p.posId === c.id);
+        const razon = esRazonAgenda(c.id);
+        const deCliente = razon ? [] : pedidos.filter(p => p.posId === c.id);
         return <>
             <button type="button" onClick={() => elegirFicha(null)} className={boton}><ChevronLeft size={16} /> Volver a Agenda</button>
-            <div><h2 className="text-xl font-black">{c.nombre}</h2><p className="text-sm text-slate-300">{[c.canal, c.zona, c.etapa].filter(Boolean).join(' · ')}</p></div>
+            <div><h2 className="text-xl font-black">{c.nombre}</h2><p className="text-sm text-slate-300">{[razon ? 'Razón social' : c.canal, c.zona, c.etapa].filter(Boolean).join(' · ')}</p></div>
             {!soloLectura && <div className="flex flex-wrap gap-2">
                 <button type="button" className={principal} onClick={() => setModal({ tipo:'programar', c })}><Plus size={16} /> Programar visita</button>
                 <button type="button" className={boton} onClick={() => setModal({ tipo:'nota', c })}>Añadir nota</button>
                 <button type="button" aria-label="Recordatorio del cliente" className={boton} onClick={() => abrirAlerta(c)}><Bell size={17} /></button>
                 {c.etapa ? <button type="button" className={boton} onClick={() => setModal({ tipo:'etapa', c })}>Cambiar etapa</button> :
-                    tomarPedido && <button type="button" className={boton} onClick={() => tomarPedido(c.id)}>Tomar pedido</button>}
+                    !razon && c.puedeTomarPedido !== false && tomarPedido && <button type="button" className={boton} onClick={() => tomarPedido(c.id)}>Tomar pedido</button>}
             </div>}
             <div className="flex gap-2" role="group" aria-label="Secciones de la ficha">
-                {[['gestiones','Gestiones'],['notas','Notas'], ...(!soloLectura ? [['pedidos','Pedidos']] : [])].map(([id,label]) =>
+                {[['gestiones','Gestiones'],['notas','Notas'], ...(!soloLectura && !razon ? [['pedidos','Pedidos']] : [])].map(([id,label]) =>
                     <button key={id} type="button" aria-pressed={fichaSeccion === id} className={boton} onClick={() => cambiarFichaSeccion(id)}>{label}</button>)}
             </div>
             {fichaSeccion === 'gestiones' && (gestiones.length ? gestiones.map(v => <FilaVisita key={v.id} visita={v} abrir={abrir} mostrarFecha />) : vacio('Sin gestiones registradas.'))}
@@ -406,9 +386,9 @@ export default function AgendaComercial({ agenda, clientes = [], pedidos = [], a
                     {seccion === 'fichas' && <>
                         <input type="search" className={campo} aria-label="Buscar ficha" placeholder="Buscar establecimiento o zona"
                             value={busqueda} onChange={e => buscar(e.target.value)} />
-                        {contactos.filter(c => (c.nombre + ' ' + (c.zona || '')).toLowerCase().includes(busqueda.trim().toLowerCase())).map(c =>
+                        {buscarDestinosAgenda(contactos, busqueda).map(c =>
                             <button key={c.id} type="button" className={`flex items-center gap-2 w-full p-3 text-left ${tarjeta}`} onClick={() => irFicha(c)}>
-                                <Users size={17} /><span className="min-w-0"><span className="block font-bold">{c.nombre}</span><span className="text-sm text-slate-300">{c.zona || c.canal || 'Cliente'}</span></span>
+                                <Users size={17} /><span className="min-w-0"><span className="block font-bold">{c.nombre}</span><span className="text-sm text-slate-300">{esRazonAgenda(c.id) ? 'Razón social' : c.zona || c.canal || 'Cliente'}</span></span>
                             </button>)}
                     </>}
                     {preferencia && <div className="flex flex-wrap gap-2 pt-2">
