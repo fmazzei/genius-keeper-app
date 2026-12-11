@@ -11,6 +11,8 @@ import {
     Shield, ChevronRight, X, LayoutGrid, Fingerprint,
 } from 'lucide-react';
 import KromaLoginScreen from '@/Kroma/KromaLoginScreen.jsx';
+import PortadaGK, { AccesoAgendaPortada } from '@/Components/PortadaGK.jsx';
+import { hayAccesoAgenda } from '@/utils/portadaAgenda.js';
 
 const ROLE_DOORS = [
     { id: 'vendedor',      label: 'Ventas',        Icon: TrendingUp, accent: 'text-emerald-400', bg: 'bg-emerald-500/20', desc: 'Portal de ventas y comisiones' },
@@ -44,7 +46,7 @@ const mensajeDeErrorDeLogin = (e) => {
     }
 };
 
-const LoginScreen = () => {
+const LoginScreen = ({ onEntradaAgenda }) => {
     const { login, signInWithCustomToken } = useAuth();
     const [kromaMode, setKromaMode]     = useState(false);
     const [showForm, setShowForm]       = useState(false);
@@ -159,7 +161,8 @@ const LoginScreen = () => {
         }
     };
 
-    const openForm = () => {
+    const openForm = (desdeAgenda = false) => {
+        onEntradaAgenda?.(desdeAgenda === true);
         setShowForm(true);
         setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
     };
@@ -171,15 +174,7 @@ const LoginScreen = () => {
     }
 
     return (
-        <div className="app-pantalla overflow-y-auto bg-[#0D2B4C] flex flex-col items-center justify-start p-5 pb-28 font-sans" style={{ paddingTop: 'calc(1.25rem + env(safe-area-inset-top, 0px))' }}>
-
-            {/* ── Logo ── */}
-            <div className="text-center mt-10 mb-8">
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40 mb-3">Bienvenido a</p>
-                <h1 className="text-5xl font-black text-white leading-none tracking-tight">Lacteoca</h1>
-                <h2 className="text-5xl font-black text-[#FFD600] leading-none tracking-tight">Genius Keeper</h2>
-            </div>
-
+        <PortadaGK>
             {/* ── Error banner ── */}
             {error && (
                 <div className="w-full max-w-md bg-red-500/20 border border-red-500/40 text-red-300 rounded-xl px-4 py-3 text-sm flex items-center justify-between mb-4">
@@ -188,9 +183,11 @@ const LoginScreen = () => {
                 </div>
             )}
 
+            {hayAccesoAgenda() && <AccesoAgendaPortada onClick={() => openForm(true)} disabled={isSubmitting} />}
+
             {/* ── BIG DOOR — Equipo de Campo ── */}
             <button
-                onClick={() => handleLogin('anaquel@lacteoca.com', MERCHANDISER_PASS)}
+                onClick={() => { onEntradaAgenda?.(false); handleLogin('anaquel@lacteoca.com', MERCHANDISER_PASS); }}
                 disabled={isSubmitting}
                 className="w-full max-w-md bg-white rounded-2xl p-5 mb-4 flex items-center gap-4 shadow-2xl active:scale-[0.98] transition-transform disabled:opacity-70"
             >
@@ -280,14 +277,14 @@ const LoginScreen = () => {
             {/* ── KROMA — fixed bottom right. Entra al mundo Kroma (pantalla propia,
                 sin marca de GK) — no loguea directo, esa es la puerta. ── */}
             <button
-                onClick={() => setKromaMode(true)}
+                onClick={() => { onEntradaAgenda?.(false); setKromaMode(true); }}
                 className="fixed bottom-6 right-6 bg-slate-800/90 backdrop-blur-sm p-3.5 rounded-full shadow-xl active:scale-95 transition-transform border border-white/10"
                 aria-label="Entrar a Kroma"
                 title="Kroma — Sistema de Producción"
             >
                 <Factory size={26} className="text-white" />
             </button>
-        </div>
+        </PortadaGK>
     );
 };
 

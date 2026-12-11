@@ -10,6 +10,8 @@ import NotificationsBell from '@/Components/NotificationsBell.jsx';
 import AlertaAnaquelBajo from '@/Components/AlertaAnaquelBajo.jsx';
 import NovedadesApp from '@/Components/NovedadesApp.jsx';
 import AjustesGerencia from '@/Components/AjustesGerencia.jsx';
+import AgendaComercial from '@/Components/AgendaComercial.jsx';
+import { useAgendaComercial, useAgendasCompartidas } from '@/hooks/useAgendaComercial.js';
 import { useAgenda } from '@/hooks/useAgenda';
 import { signOut } from 'firebase/auth';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
@@ -38,7 +40,26 @@ import MonthlyPlanner from './Planner/MonthlyPlanner.jsx';
 import Planner from './Planner/Planner.jsx';
 import { useColorBarraEstado } from '@/utils/colorBarraEstado.js';
 
+function AgendaCompartida({ compartidas }) {
+    const [elegido, setElegido] = useState('');
+    const actual = compartidas.vendedores.find(v => v.id === elegido) || compartidas.vendedores[0];
+    const agenda = useAgendaComercial(actual?.id);
+    if (compartidas.loading) return <p className="p-4" role="status">Cargando agendas compartidas…</p>;
+    if (compartidas.error) return <p className="p-4" role="alert">{compartidas.error}</p>;
+    if (!actual) return <p className="p-4">No hay agendas compartidas contigo.</p>;
+    return <div className="flex h-full flex-col overflow-hidden">
+        {compartidas.vendedores.length > 1 && <label className="p-3 text-sm font-bold">Responsable comercial
+            <select value={actual.id} onChange={e => setElegido(e.target.value)} className="ml-2 rounded-lg border border-slate-300 p-2">
+                {compartidas.vendedores.map(v => <option key={v.id} value={v.id}>{v.nombre}</option>)}
+            </select>
+        </label>}
+        <AgendaComercial key={actual.id} titulo={actual.nombre + ' · Agenda'} agenda={agenda} soloLectura />
+    </div>;
+}
+
 const ManagerLayout = ({ user, role, readOnly = false, onLogout }) => {
+    const compartidas = useAgendasCompartidas(user?.uid);
+
     useColorBarraEstado('#0f172a');
     const { posList, reports, loading: geniusLoading } = useGeniusEngine(role);
     const [refreshKey, setRefreshKey] = useState(0);   // "tirar para actualizar" del tablero
@@ -157,6 +178,7 @@ const ManagerLayout = ({ user, role, readOnly = false, onLogout }) => {
             settings:         'Configuraciones',
             ajustes:          'Ajustes',
             comercial:        'Comercial',
+            agendaComercial:  'Agenda compartida',
             semana:           'Para esta semana',
             mercaderistas:    'Mercaderistas',
             trazabilidad:     'Trazabilidad',
@@ -188,6 +210,8 @@ const ManagerLayout = ({ user, role, readOnly = false, onLogout }) => {
             <ul>
                 <NavItem icon={<BarChart2 size={24} />} text="Dashboard" active={currentView === 'dashboard'} onClick={() => setCurrentView('dashboard')} />
                 {modules.rendimientoComercial !== false && <NavItem icon={<Briefcase size={24} />} text="Comercial" active={currentView === 'comercial'} onClick={() => setCurrentView('comercial')} />}
+                {compartidas.vendedores.length > 0 && <NavItem icon={<CalendarCheck size={24} />} text="Agenda compartida"
+                    active={currentView === 'agendaComercial'} onClick={() => setCurrentView('agendaComercial')} />}
                 <NavItem icon={<CalendarCheck size={24} />} text="Esta semana" active={currentView === 'semana'} onClick={() => setCurrentView('semana')} />
                 <NavItem icon={<UserCheck size={24} />} text="Mercaderistas" active={currentView === 'mercaderistas'} onClick={() => setCurrentView('mercaderistas')} />
                 {modules.marketTrends && <NavItem icon={<TrendingUp size={24} />} text="Tendencias" active={currentView === 'trends'} onClick={() => setCurrentView('trends')} />}
@@ -204,6 +228,8 @@ const ManagerLayout = ({ user, role, readOnly = false, onLogout }) => {
             <ul>
                 <NavItem icon={<BarChart2 size={24} />} text="Dashboard" active={currentView === 'dashboard'} onClick={() => setCurrentView('dashboard')} />
                 {modules.rendimientoComercial !== false && <NavItem icon={<Briefcase size={24} />} text="Comercial" active={currentView === 'comercial'} onClick={() => setCurrentView('comercial')} />}
+                {compartidas.vendedores.length > 0 && <NavItem icon={<CalendarCheck size={24} />} text="Agenda compartida"
+                    active={currentView === 'agendaComercial'} onClick={() => setCurrentView('agendaComercial')} />}
                 <NavItem icon={<CalendarCheck size={24} />} text="Esta semana" active={currentView === 'semana'} onClick={() => setCurrentView('semana')} />
                 <NavItem icon={<UserCheck size={24} />} text="Mercaderistas" active={currentView === 'mercaderistas'} onClick={() => setCurrentView('mercaderistas')} />
                 <NavItem icon={<ClipboardList size={24} />} text="Rep. Anaquel" active={currentView === 'reportesAnaquel'} onClick={() => setCurrentView('reportesAnaquel')} />
@@ -304,6 +330,7 @@ const ManagerLayout = ({ user, role, readOnly = false, onLogout }) => {
                 <div className={currentView === 'alerts' ? 'block h-full' : 'hidden'}>
                     <AlertsCenterView onNavigate={setCurrentView} />
                 </div>
+                {currentView === 'agendaComercial' && <div className="h-full"><AgendaCompartida compartidas={compartidas} /></div>}
                 {/* Almacén Comercial — recepción de despachos Kroma + ajustes de inventario */}
                 <div className={currentView === 'almacenComercial' ? 'block h-full' : 'hidden'}>
                     <AlmacenComercialPage />

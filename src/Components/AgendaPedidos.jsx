@@ -26,10 +26,10 @@ function PedidoAgenda({ pedido, abrir }) {
 
 export function VistaAgendaInicio({ pendientes, confirmados, listaCargada, errorPedidos, alerta, avance, abrirPedido, abrirAgenda, abrirSemana, abrirAlertas, preferencia }) {
     const primero = pendientes[0] || confirmados[0];
-    return <section aria-label="Vista de Agenda en Inicio" className={`mb-4 p-4 ${panel}`}>
+    return <section aria-label="Vista de Agenda en la portada" className={`mb-4 p-4 ${panel}`}>
         <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-bold text-white"><CalendarDays className="text-[#FFD600]" size={19} /> Agenda</h2>
-            <button type="button" aria-label="Quitar vista de Agenda de Inicio" onClick={() => preferencia.cambiarFijada(false)}
+            <button type="button" aria-label="Quitar Agenda de la portada" onClick={() => preferencia.cambiarFijada(false)}
                 disabled={preferencia.guardando} className="rounded-lg p-2 text-slate-300"><PinOff size={18} /></button>
         </div>
         <div className="divide-y divide-slate-800">
@@ -52,7 +52,7 @@ export function VistaAgendaInicio({ pendientes, confirmados, listaCargada, error
     </section>;
 }
 
-export default function AgendaPedidos({ seccion, elegirSeccion, abrirCartera, abrirAlertas, abrirPedido, nuevoPedido, agenda, preferencia, listaCargada, errorPedidos, planSemanal }) {
+export default function AgendaPedidos({ seccion, elegirSeccion, abrirCartera, abrirAlertas, abrirPedido, nuevoPedido, abrirPortada, agenda, preferencia, listaCargada, errorPedidos, planSemanal }) {
     const [verTodos, setVerTodos] = useState(false);
     const pedidos = [...agenda.pendientes, ...agenda.confirmados];
     return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -80,10 +80,15 @@ export default function AgendaPedidos({ seccion, elegirSeccion, abrirCartera, ab
                 {(verTodos ? pedidos : pedidos.slice(0, 4)).map(p => <PedidoAgenda key={p.id} pedido={p} abrir={abrirPedido} />)}
             </div>
             {pedidos.length > 4 && <button type="button" className={boton} onClick={() => setVerTodos(!verTodos)}>{verTodos ? 'Ver menos' : `Ver los ${pedidos.length} pedidos`}</button>}
+            {preferencia.fijada && <button type="button" onClick={abrirPortada}
+                className={`flex w-full items-center justify-center gap-2 ${boton}`}>Ver portada de GK</button>}
             <button type="button" disabled={preferencia.fijada == null || preferencia.guardando}
-                onClick={() => preferencia.cambiarFijada(!preferencia.fijada)} className={`flex w-full items-center justify-center gap-2 ${boton}`}>
+                onClick={async () => {
+                    const fijar = !preferencia.fijada;
+                    if (await preferencia.cambiarFijada(fijar) && fijar) abrirPortada();
+                }} className={`flex w-full items-center justify-center gap-2 ${boton}`}>
                 {preferencia.fijada ? <PinOff size={17} /> : <Pin size={17} />}
-                {preferencia.fijada ? 'Quitar vista de Inicio' : 'Fijar vista en Inicio'}
+                {preferencia.fijada ? 'Quitar Agenda de la portada' : 'Fijar en la portada de GK'}
             </button>
             {preferencia.error && <p role="alert" className="text-sm text-amber-300">{preferencia.error}</p>}
         </div>}
