@@ -57,6 +57,7 @@ import { useAvisosVigilante, textoAviso } from '@/hooks/useAvisosVigilante.js';
 import ActivarAvisos from '@/Components/ActivarAvisos.jsx';
 import AgendaPedidos, { VistaAgendaInicio } from '@/Components/AgendaPedidos.jsx';
 import AgendaComercial, { InicioAgendaComercial } from '@/Components/AgendaComercial.jsx';
+import { destinosDeCartera } from '@/utils/programarAgenda.js';
 import { useAgendaComercial, useOperacionAgenda } from '@/hooks/useAgendaComercial.js';
 import PortadaGK, { AccesoVentasPortada } from '@/Components/PortadaGK.jsx';
 import { hayAccesoAgenda } from '@/utils/portadaAgenda.js';
@@ -751,6 +752,7 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
     const [loadError, setLoadError]                   = useState('');
     const [posList, setPosList]                       = useState([]);
     const [clientesPosList, setClientesPosList]       = useState([]);
+    const [clientesAgenda, setClientesAgenda]         = useState([]);
     const [alertas, setAlertas]                       = useState([]);
     // Avisos del vigilante (mercaderista, PDV y metas: nunca datos financieros).
     const { avisos: avisosVig, marcarVisto: marcarVistoVig } = useAvisosVigilante(user?.uid);
@@ -1143,7 +1145,9 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                 // misma regla que administración y el servidor (tamanoCartera).
                 // Solo sus sucursales con un PDV ACTIVO en la lista maestra.
                 const posTodos = posSnapIni ? posSnapIni.docs.map(d => ({ id: d.id, ...d.data() })) : null;
-                const carteraAct = clientesZohoSnap ? carteraActivacion(clientesZohoSnap.docs.map(d => ({ customerId: d.id, ...d.data() })), posTodos) : null;
+                const carnetsZoho = clientesZohoSnap?.docs.map(d => ({ customerId: d.id, ...d.data() })) || [];
+                const carteraAct = clientesZohoSnap ? carteraActivacion(carnetsZoho, posTodos) : null;
+                if (meta.agendaComercialV2 === true) setClientesAgenda(destinosDeCartera(cartera, posTodos, carnetsZoho));
                 const puntosTotal = carteraAct ? carteraAct.length : 0;
 
                 // Despachos de esta semana con mínimo de unidades, cruzados contra cartera
@@ -1270,9 +1274,9 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                     // por CADENA (hay que mirar el `chain` de cada PDV, no solo los
                     // posId que trae `vendor_clients`). Es la MISMA resolución que usa
                     // el máster, para que los dos tableros salgan iguales.
-                    const posSnap = posSnapIni || await getDocs(collection(db, 'pos'));
-                    const carteraPos = posSnap.docs
-                        .map(d => ({ id: d.id, ...d.data() }))
+                    const allPos = posTodos || (await getDocs(collection(db, 'pos'))).docs.map(d => ({ id:d.id, ...d.data() }));
+                    if (!posTodos && meta.agendaComercialV2 === true) setClientesAgenda(destinosDeCartera(cartera, allPos, carnetsZoho));
+                    const carteraPos = allPos
                         // Los DEPÓSITOS no son puntos de venta: el máster ya los
                         // excluye (`type !== 'depot'`) y aquí hay que hacer lo mismo,
                         // porque ahora se lee la colección completa y no una lista
@@ -1482,7 +1486,6 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
             if (tipo === 'inventario') setAlmacenTabInicial('inventario');
         }
     };
-    const clientesAgenda = clientesPosList.filter(c => c.name).map(c => ({ id: c.id, nombre: c.name, zona: c.zona }));
     const inicioAgenda = (compacta = false) => <InicioAgendaComercial agenda={agendaComercial} pedidos={pedidosAgenda}
         operacion={operacionAgenda} abrirAgenda={abrirAgenda} abrirVisita={visita => abrirAgenda('visita', { visita })}
         abrirOperacion={abrirOperacionAgenda} preferencia={preferenciaAgenda} compacta={compacta}
@@ -1537,7 +1540,11 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                         loadError={loadError}
                         posInicial={pedidoPosInicial}
                         onVerAgenda={agendaComercialActiva
-                            ? id => abrirAgenda('cliente', { ficha: clientesAgenda.find(c => c.id === id) })
+                            ? id => {
+                                const destino = clientesAgenda.find(c => c.id === id);
+                                const previo = clientesPosList.find(c => c.id === id);
+                                abrirAgenda('cliente', { ficha: destino || (previo ? { id, nombre: previo.name, zona: previo.zona } : null) });
+                            }
                             : agendaHabilitada ? () => abrirAgenda('hoy') : undefined}
                         onBack={() => { setCurrentView('home'); setSubView(null); }}
                     />

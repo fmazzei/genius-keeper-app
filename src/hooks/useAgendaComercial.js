@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, addDoc, doc, onSnapshot, runTransaction, updateDoc, query, where } from 'firebase/firestore';
+import { collection, addDoc, doc, onSnapshot, runTransaction, updateDoc, writeBatch, query, where } from 'firebase/firestore';
 import { db } from '@/Firebase/config.js';
 import { prepararResultado, stockPorPresentacion } from '@/utils/agendaComercial.js';
 import { lineasACaracas } from '@/utils/destinoDespacho.js';
@@ -32,6 +32,11 @@ export function useAgendaComercial(uid, escritura = false) {
     return {
         ...agenda,
         guardar: (registro, id) => id ? updateDoc(doc(ref, id), registro) : addDoc(ref, registro),
+        guardarVisitas: async visitas => {
+            const batch = writeBatch(db);
+            for (const visita of visitas) batch.set(doc(ref), visita);
+            await batch.commit();
+        },
         cerrar: (id, resultado, nota, proxima) => {
             const original = doc(ref, id);
             const nueva = proxima ? doc(ref) : null;
