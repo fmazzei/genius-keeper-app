@@ -123,7 +123,7 @@ const THEME = {
 //  - actor: { id, nombre, role } de la persona que declara (mercaderista: se pasa
 //    el reporter seleccionado; si no, cae al usuario autenticado).
 //  - canPicking: habilita el retiro (picking) por ítem (mercaderista/vendedor/admin).
-const AlmacenComercialPage = ({ theme = 'light', actor: actorProp = null, canPicking = false }) => {
+const AlmacenComercialPage = ({ theme = 'light', actor: actorProp = null, canPicking = false, tabInicial = 'recepcion' }) => {
     const t = THEME[theme] || THEME.light;
     const { user, role } = useAuth();
     // El máster y administración dan entradas, descuentan, corrigen y tocan lotes
@@ -132,7 +132,7 @@ const AlmacenComercialPage = ({ theme = 'light', actor: actorProp = null, canPic
     const isMaster     = role === 'master';
     const puedeAjustar = isMaster || role === 'administrador';
     const verKroma     = isMaster || ['gerencia', 'sales_manager', 'director', 'administrador'].includes(role);
-    const [tab, setTab]                 = useState('recepcion');
+    const [tab, setTab]                 = useState(tabInicial);
     const [almacenes, setAlmacenes]     = useState([]);
     const [inventario, setInventario]   = useState([]);
     const [pendientes, setPendientes]   = useState([]);

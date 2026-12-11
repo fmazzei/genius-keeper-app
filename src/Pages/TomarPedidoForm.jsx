@@ -84,9 +84,9 @@ async function findVendedorForPos(pos) {
     return null;
 }
 
-const TomarPedidoForm = ({ posList = [], selectedReporter, vendedor = null, onBack, onVerAgenda, theme = 'light', loadError = '' }) => {
+const TomarPedidoForm = ({ posList = [], selectedReporter, vendedor = null, onBack, onVerAgenda, theme = 'light', loadError = '', posInicial = '' }) => {
     const t = THEME[theme] || THEME.light;
-    const [posId, setPosId]         = useState('');
+    const [posId, setPosId]         = useState(() => posList.some(p => p.id === posInicial) ? posInicial : '');
     const [cantidad, setCantidad]   = useState('');
     const [sending, setSending]     = useState(false);
     const [sentMode, setSentMode]   = useState(null); // 'vendedor' | 'email'
@@ -215,7 +215,7 @@ const TomarPedidoForm = ({ posList = [], selectedReporter, vendedor = null, onBa
                         Este PDV no tiene vendedor asignado — el pedido fue enviado directamente a ventas.
                     </p>
                 )}
-                {sentMode === 'self' && onVerAgenda && <button type="button" onClick={onVerAgenda}
+                {sentMode === 'self' && onVerAgenda && <button type="button" onClick={() => onVerAgenda(posId)}
                     className="mt-2 rounded-xl bg-[#FFD600] px-8 py-3 font-bold text-slate-950">Ver en Agenda</button>}
                 <button
                     onClick={() => { setSentMode(null); setPosId(''); setCantidad(''); }}

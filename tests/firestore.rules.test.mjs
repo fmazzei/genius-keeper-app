@@ -179,6 +179,30 @@ await check('niega','ADMINISTRACIÓN crea un comando desde la app', () => setDoc
 await check('permite','MÁSTER lee un comando',                     () => getDoc(doc(M,'gk_comandos','c1')));
 await check('niega','VENDEDOR lee un comando',                     () => getDoc(doc(V,'gk_comandos','c1')));
 
+// Agenda comercial: el vendedor escribe y el revisor designado consulta la misma ruta.
+await env.withSecurityRulesDisabled(async c => {
+  const db = c.firestore();
+  await setDoc(doc(db,'users_metadata','agenda-luis'), { role:'vendedor', agendaComercialV2:true, agendaComercialRevisorUid:'ger' });
+  await setDoc(doc(db,'users_metadata','agenda-otro'), { role:'gerencia' });
+  await setDoc(doc(db,'users_metadata','agenda-inactiva'), { role:'vendedor', agendaComercialV2:false, agendaComercialRevisorUid:'ger' });
+});
+const ventasAgenda = env.authenticatedContext('agenda-luis').firestore();
+const gerenteAjeno = env.authenticatedContext('agenda-otro').firestore();
+const inactiva = env.authenticatedContext('agenda-inactiva').firestore();
+const visitaAgenda = (db, uid = 'agenda-luis') => doc(db,'users_metadata',uid,'agenda_comercial','visita');
+const visita = { clase:'visita', clienteId:'pdv', clienteNombre:'Mercado', zona:'Caracas', tipo:'Venta',
+  fecha:'2027-01-04', hora:'09:00', objetivo:'Acordar una reposición', resultado:'', nota:'' };
+await check('permite','Agenda · vendedor programa una visita', () => setDoc(visitaAgenda(ventasAgenda), visita));
+await check('permite','Agenda · gerencia designada lista la ruta', () => getDocs(collection(G,'users_metadata','agenda-luis','agenda_comercial')));
+await check('niega','Agenda · gerencia designada no edita', () => updateDoc(visitaAgenda(G), { objetivo:'Otro' }));
+await check('niega','Agenda · gerencia ajena no lee', () => getDoc(visitaAgenda(gerenteAjeno)));
+await check('niega','Agenda · cartera ajena no lee', () => getDoc(visitaAgenda(V)));
+await check('niega','Agenda · vendedor no activado no escribe', () => setDoc(visitaAgenda(inactiva,'agenda-inactiva'), visita));
+await check('permite','Agenda · vendedor registra resultado', () => updateDoc(visitaAgenda(ventasAgenda), { resultado:'Gestión realizada', nota:'Fue atendido' }));
+await check('niega','Agenda · visita cerrada no se reprograma', () => updateDoc(visitaAgenda(ventasAgenda), { hora:'10:00' }));
+await env.withSecurityRulesDisabled(c => updateDoc(doc(c.firestore(),'users_metadata','agenda-luis'), { agendaComercialV2:false }));
+await check('niega','Agenda · al desactivarla se revoca la lectura', () => getDoc(visitaAgenda(G)));
+
 console.log(ok.join('\n'));
 if (bad.length) { console.log('\n--- FALLOS ---\n' + bad.join('\n')); process.exitCode = 1; }
 else console.log(`\nTodo correcto: ${ok.length}/${ok.length}`);

@@ -94,6 +94,69 @@ service cloud.firestore {
       return isKromaMaster() || isProduccion();
     }
 
+    function perfilAgenda(uid) {
+      return get(/databases/$(database)/documents/users_metadata/$(uid)).data;
+    }
+    function agendaVigente(uid) {
+      return perfilAgenda(uid).get('agendaComercialV2', false) == true;
+    }
+    function escribeAgenda(uid) {
+      return isAuthenticated() && request.auth.uid == uid && isVendedor() && agendaVigente(uid);
+    }
+    function revisaAgenda(uid) {
+      return isAuthenticated() && agendaVigente(uid)
+        && perfilAgenda(uid).get('agendaComercialRevisorUid', '') == request.auth.uid
+        && (isMaster() || getRole(request.auth.uid) in ['gerencia', 'sales_manager', 'director']);
+    }
+    function textoAgenda(texto, limite) {
+      return texto is string && texto.size() <= limite;
+    }
+    function citaAgenda(d) {
+      return d.fecha is string && d.fecha.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && d.hora is string && d.hora.matches('([01][0-9]|2[0-3]):[0-5][0-9]');
+    }
+    function fichaAgenda(d) {
+      return textoAgenda(d.clienteId, 150) && d.clienteId.size() > 0
+        && textoAgenda(d.clienteNombre, 120) && d.clienteNombre.size() > 0
+        && textoAgenda(d.zona, 100);
+    }
+    function registroAgenda(d) {
+      return (d.clase == 'visita'
+          && d.keys().hasOnly(['clase', 'clienteId', 'clienteNombre', 'zona', 'tipo', 'fecha', 'hora', 'objetivo', 'resultado', 'nota'])
+          && fichaAgenda(d) && citaAgenda(d)
+          && d.tipo in ['Venta', 'Servicio', 'Captación', 'Cobranza']
+          && d.resultado in ['', 'Gestión realizada', 'Requiere seguimiento', 'No se concretó']
+          && textoAgenda(d.objetivo, 200) && textoAgenda(d.nota, 400))
+        || (d.clase == 'prospecto'
+          && d.keys().hasOnly(['clase', 'nombre', 'zona', 'canal', 'etapa'])
+          && textoAgenda(d.nombre, 120) && d.nombre.size() > 0
+          && textoAgenda(d.zona, 100) && d.zona.size() > 0
+          && d.canal in ['Retail', 'Foodservice']
+          && d.etapa in ['Por contactar', 'En conversación', 'Propuesta enviada', 'Primera orden'])
+        || (d.clase == 'nota'
+          && d.keys().hasOnly(['clase', 'clienteId', 'clienteNombre', 'zona', 'texto', 'foto', 'fecha', 'hora'])
+          && fichaAgenda(d) && citaAgenda(d)
+          && textoAgenda(d.texto, 400) && textoAgenda(d.foto, 150000)
+          && (d.texto.size() > 0 || d.foto.size() > 0)
+          && (d.foto == '' || d.foto.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')))
+        || (d.clase == 'recordatorio'
+          && d.keys().hasOnly(['clase', 'clienteId', 'clienteNombre', 'zona', 'texto', 'origenId', 'fecha', 'hora', 'completo'])
+          && fichaAgenda(d) && citaAgenda(d)
+          && textoAgenda(d.texto, 200) && d.texto.size() > 0
+          && textoAgenda(d.origenId, 150) && d.completo is bool);
+    }
+    function actualizacionAgenda(antes, despues) {
+      let cambio = despues.diff(antes).affectedKeys();
+      return antes.clase == despues.clase && (
+        (antes.clase == 'visita' && antes.resultado == ''
+          && ((despues.resultado == '' && cambio.hasOnly(['tipo', 'fecha', 'hora', 'objetivo']))
+            || (despues.resultado != '' && cambio.hasOnly(['resultado', 'nota']))))
+        || (antes.clase == 'prospecto' && cambio.hasOnly(['etapa']))
+        || (antes.clase == 'recordatorio' && antes.completo == false && despues.completo == true
+          && cambio.hasOnly(['completo']))
+      );
+    }
+
     match /users_metadata/{userId} {
       allow get: if isAuthenticated() && (request.auth.uid == userId || isAdmin() || isMaster());
       allow list: if isAdmin() || isMaster();
@@ -117,8 +180,16 @@ service cloud.firestore {
       match /preferencias/agenda {
         allow get: if isAuthenticated() && request.auth.uid == userId;
         allow create, update: if isAuthenticated() && request.auth.uid == userId && isVendedor()
-          && get(/databases/$(database)/documents/users_metadata/$(userId)).data.agendaComercial == true
+          && (perfilAgenda(userId).get('agendaComercial', false) == true || agendaVigente(userId))
           && request.resource.data.keys().hasOnly(['fijada']) && request.resource.data.fijada is bool;
+      }
+      match /agenda_comercial/{registroId} {
+        allow read: if escribeAgenda(userId) || revisaAgenda(userId);
+        allow create: if escribeAgenda(userId) && registroAgenda(request.resource.data)
+          && request.resource.data.get('resultado', '') == ''
+          && request.resource.data.get('completo', false) == false;
+        allow update: if escribeAgenda(userId) && registroAgenda(request.resource.data)
+          && actualizacionAgenda(resource.data, request.resource.data);
       }
       match /authenticators/{authenticatorId} {
         allow read, write: if request.auth.uid == userId;

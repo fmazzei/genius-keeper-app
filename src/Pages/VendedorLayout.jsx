@@ -56,6 +56,8 @@ import { fmtVence } from '@/utils/fechaCorta.js';
 import { useAvisosVigilante, textoAviso } from '@/hooks/useAvisosVigilante.js';
 import ActivarAvisos from '@/Components/ActivarAvisos.jsx';
 import AgendaPedidos, { VistaAgendaInicio } from '@/Components/AgendaPedidos.jsx';
+import AgendaComercial, { InicioAgendaComercial } from '@/Components/AgendaComercial.jsx';
+import { useAgendaComercial, useOperacionAgenda } from '@/hooks/useAgendaComercial.js';
 import PortadaGK, { AccesoVentasPortada } from '@/Components/PortadaGK.jsx';
 import { hayAccesoAgenda } from '@/utils/portadaAgenda.js';
 import { usePreferenciaAgenda } from '@/hooks/usePreferenciaAgenda.js';
@@ -782,8 +784,14 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
     const { pedidos: pedidosAgenda, error: errorPedidosAgenda } = usePedidosVendedor(user.uid);
     const pedidosPendientesCount = (pedidosAgenda || []).filter(pedidoPendiente).length;
     const [agendaSeccion, setAgendaSeccion] = useState('hoy');
+    const [agendaEntrada, setAgendaEntrada] = useState(null);
+    const [pedidoPosInicial, setPedidoPosInicial] = useState('');
+    const [almacenTabInicial, setAlmacenTabInicial] = useState('recepcion');
     const [pedidoDesdeAgenda, setPedidoDesdeAgenda] = useState(null);
-    const agendaHabilitada = vendedor.uid === user.uid && vendedor.agendaComercial === true;
+    const agendaComercialActiva = vendedor.uid === user.uid && vendedor.agendaComercialV2 === true;
+    const agendaHabilitada = agendaComercialActiva || (vendedor.uid === user.uid && vendedor.agendaComercial === true);
+    const agendaComercial = useAgendaComercial(agendaComercialActiva ? user.uid : null, agendaComercialActiva);
+    const operacionAgenda = useOperacionAgenda(agendaComercialActiva && modules.almacenComercial !== false);
     const portadaSolicitada = vista === 'entrada' || vista === 'portada';
     const currentView = portadaSolicitada ? 'home'
         : vista === 'entradaAgenda' ? (agendaHabilitada ? 'gestion' : 'home') : vista;
@@ -1001,7 +1009,7 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                 const periodoLabel = per.corto ? `${per.periodoLabel} · período corto, meta en proporción` : per.periodoLabel;
 
                 setCommConfig(cfg);
-                const vendedorObj = { uid: user.uid, agendaComercial: meta.agendaComercial === true, nombre, metaMensual, reporterId, mesArranque, antesDeIngreso, sinIngreso, ingreso, separaFood: per.separaFood, metaKg: per.metaKg || 0 };
+                const vendedorObj = { uid: user.uid, agendaComercial: meta.agendaComercial === true, agendaComercialV2: meta.agendaComercialV2 === true, nombre, metaMensual, reporterId, mesArranque, antesDeIngreso, sinIngreso, ingreso, separaFood: per.separaFood, metaKg: per.metaKg || 0 };
                 setVendedor(vendedorObj);
 
                 const now       = new Date();
@@ -1235,6 +1243,7 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                     id:    c.posId || c.id,
                     name:  c.clientName,
                     chain: c.chain || '',
+                    zona: c.address || c.chain || '',
                 })));
 
                 // Spinner liberado: el hero ya está completo.
@@ -1451,16 +1460,33 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
 
     const navigate = (view) => {
         setPedidoDesdeAgenda(null);
+        setAgendaEntrada(null);
+        setPedidoPosInicial('');
+        setAlmacenTabInicial('recepcion');
         if (view === 'despacho') { setSubView('pos_list'); setCurrentView('despacho'); return; }
         if (view === 'pedido')   { setSubView('tomar_pedido'); setCurrentView('despacho'); return; }
         setCurrentView(view);
         setSubView(null);
     };
 
-    const abrirAgenda = (seccion = 'hoy') => {
+    const abrirAgenda = (seccion = 'hoy', detalle = {}) => {
         setAgendaSeccion(seccion);
         navigate('gestion');
+        setAgendaEntrada({ tipo: seccion, ...detalle });
     };
+    const abrirOperacionAgenda = tipo => {
+        if (tipo === 'pedidos') {
+            navigate(modules.pedidosVendedor !== false ? 'pedidos' : 'pedido');
+        } else {
+            navigate('almacen');
+            if (tipo === 'inventario') setAlmacenTabInicial('inventario');
+        }
+    };
+    const clientesAgenda = clientesPosList.filter(c => c.name).map(c => ({ id: c.id, nombre: c.name, zona: c.zona }));
+    const inicioAgenda = (compacta = false) => <InicioAgendaComercial agenda={agendaComercial} pedidos={pedidosAgenda}
+        operacion={operacionAgenda} abrirAgenda={abrirAgenda} abrirVisita={visita => abrirAgenda('visita', { visita })}
+        abrirOperacion={abrirOperacionAgenda} preferencia={preferenciaAgenda} compacta={compacta}
+        mostrarAlmacen={modules.almacenComercial !== false} mostrarPedidos={modules.pedidosVendedor !== false} />;
     const abrirPedidoAgenda = (id) => {
         setPedidoDesdeAgenda(id);
         setCurrentView('pedidos');
@@ -1509,7 +1535,10 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                         vendedor={vendedor}
                         theme="dark"
                         loadError={loadError}
-                        onVerAgenda={agendaHabilitada ? () => abrirAgenda('hoy') : undefined}
+                        posInicial={pedidoPosInicial}
+                        onVerAgenda={agendaComercialActiva
+                            ? id => abrirAgenda('cliente', { ficha: clientesAgenda.find(c => c.id === id) })
+                            : agendaHabilitada ? () => abrirAgenda('hoy') : undefined}
                         onBack={() => { setCurrentView('home'); setSubView(null); }}
                     />
                 );
@@ -1517,6 +1546,10 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
         }
 
         if (currentView === 'gestion') {
+            if (agendaComercialActiva) return <AgendaComercial key={agendaEntrada?.tipo || 'ruta'} agenda={agendaComercial}
+                clientes={clientesAgenda} pedidos={pedidosAgenda || []} abrirPedido={abrirPedidoAgenda}
+                tomarPedido={modules.pedidosVendedor !== false ? (posId) => { navigate('pedido'); setPedidoPosInicial(posId); } : null}
+                preferencia={preferenciaAgenda} abrirPortada={() => navigate('portada')} entrada={agendaEntrada} />;
             const gestion = <GestionVentaView uid={user.uid} nombreVendedor={vendedor.nombre} facturas={carteraFacturas} commConfig={commConfig}
                 periodStart={computeMetaMensual({ fechaIngreso: vendedor.ingreso, commissionConfig: commConfig }).periodStart} />;
             return agendaHabilitada ? <AgendaPedidos seccion={agendaSeccion} elegirSeccion={setAgendaSeccion}
@@ -1607,7 +1640,7 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                     <AlmacenComercialPage
                         theme="dark"
                         actor={{ id: user?.uid || '', nombre: vendedor?.nombre || '', role: 'vendedor' }}
-                        canPicking
+                        canPicking tabInicial={almacenTabInicial}
                     />
                 </div>
             );
@@ -1638,7 +1671,7 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                 {/* Selector de vista (arriba, siempre visible) — deja claro que hay 2 vistas */}
                 <div className="shrink-0 px-4 pt-3 pb-2 bg-slate-950">
                     <div className="flex bg-slate-900 border border-slate-800 rounded-xl p-1">
-                        {['Mi Semana', nombresPlan(commConfig).pestana, 'Mis KPIs'].map((lbl, i) => (
+                        {[agendaComercialActiva ? 'Hoy' : 'Mi Semana', nombresPlan(commConfig).pestana, 'Mis KPIs'].map((lbl, i) => (
                             <button key={i} onClick={() => go(i)}
                                 className={`flex-1 text-sm font-bold py-2 px-1 leading-tight rounded-lg transition-colors ${homePage === i ? 'bg-slate-800 text-white shadow' : 'text-slate-400'}`}>
                                 {lbl}
@@ -1658,7 +1691,7 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                         refreshing={loading}
                         className="snap-center shrink-0 w-full h-full flex flex-col overflow-y-auto p-4 pb-24"
                     >
-                        <SeguidorSemanalView
+                        {agendaComercialActiva ? inicioAgenda() : <SeguidorSemanalView
                             data={seguidor}
                             theme="dark"
                             periodoCtl={{
@@ -1671,7 +1704,7 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
                             // lista es accionable para él. El máster ve el mismo
                             // tablero en supervisión, sin este botón.
                             onDevolver={setDevolucionSel}
-                        />
+                        />}
                     </PullToRefresh>
                     <div className="snap-center shrink-0 w-full h-full flex flex-col">
                         <HomeView
@@ -1724,15 +1757,15 @@ const VendedorLayout = ({ user, onLogout, entradaAgenda = /** @type {boolean | n
 
     if (portadaSolicitada && agendaHabilitada && preferenciaAgenda.fijada) {
         return <PortadaGK>
-            <div className="w-full max-w-md text-white">
-                <VistaAgendaInicio {...pedidosResumen}
+            <div className="w-full max-w-md text-white mb-4">
+                {agendaComercialActiva ? inicioAgenda(true) : <VistaAgendaInicio {...pedidosResumen}
                     listaCargada={pedidosAgenda != null} errorPedidos={errorPedidosAgenda}
                     alerta={alertasCampana[0]?.title}
                     avance={loading ? 'Cargando facturación…'
                         : `${facturadasSemana.toLocaleString('es-VE')} tinas retail facturadas`}
                     abrirPedido={abrirPedidoAgenda} abrirAgenda={() => abrirAgenda('hoy')}
                     abrirSemana={() => abrirAgenda('semana')} abrirAlertas={() => navigate('alertas')}
-                    preferencia={preferenciaAgenda} />
+                    preferencia={preferenciaAgenda} />}
             </div>
             <AccesoVentasPortada onClick={() => navigate('home')} />
             <button type="button" onClick={onLogout} className="mt-5 text-sm font-semibold text-white/70">Cerrar sesión</button>
