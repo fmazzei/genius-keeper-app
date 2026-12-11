@@ -107,7 +107,7 @@ export default function ProgramarRuta({ destinos, fechaInicial, visitas, guardar
     return <ModalAgenda titulo={elegir ? 'Programar visitas' : 'Cuadrar agenda'} cerrar={cerrar} pieFijo
         textoGuardar={elegir ? 'Cuadrar agenda' : 'Guardar ' + plural(items.length)}
         guardarDeshabilitado={!items.length}
-        acciones={elegir ? <span role="status" className="mr-auto text-sm font-bold text-slate-200">{items.length} seleccionados</span> :
+        acciones={elegir ? <span role="status" className="mr-auto text-sm font-bold text-slate-200">{items.length} {items.length === 1 ? 'seleccionado' : 'seleccionados'}</span> :
             <button type="button" className={secundario + ' mr-auto'} onClick={() => irPaso('elegir')}>Volver a destinos</button>}
         guardar={async () => {
             if (elegir) {
@@ -129,7 +129,8 @@ export default function ProgramarRuta({ destinos, fechaInicial, visitas, guardar
                 <Search size={18} className="pointer-events-none absolute left-3 top-3 text-slate-300" aria-hidden="true" />
                 <input type="search" value={consulta} disabled={revisar} aria-label="Buscar destinos"
                     placeholder="Buscar nombre, cadena o zona" className={campo + ' pl-9 disabled:opacity-50'}
-                    onChange={e => buscar(e.target.value)} />
+                    onChange={e => buscar(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault(); }} />
             </div>
             <div className="flex items-center justify-between gap-2">
                 <p className="text-sm text-slate-300">{revisar ? 'Destinos seleccionados' : visibles.length + (visibles.length === 1 ? ' resultado' : ' resultados')}</p>
